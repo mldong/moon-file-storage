@@ -7,6 +7,18 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-cos/cos",
+  "mldong/moon-hutool/http" @transport,
+  "mldong/moon-cos/auth" @cosauth,
+  "mldong/moon-cos/config" @cosconfig,
+  "mldong/moon-cos/cos" @cossdk,
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "能力位里 acl 是真的；预签名是本地算出来的，一条请求都不发" {
   let transport : &@transport.Transport = @transport.AsyncHttpTransport::new()
   let client = @cossdk.Client::new(
@@ -83,8 +95,18 @@ async test "没给 domain 就在发出请求之前拒；私有桶的地址不该
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-cos
+moon add mldong/moon-cos
+moon add mldong/moon-hutool
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 `mldong/moon-cos` 已在注册表上，本模块的 `moon.mod` 就直接钉它那一代。开发期曾经靠一份
 只在本机存在的 workspace 把未发布的隔壁仓挂成 member（`moon.mod` 的 `import` 只收
@@ -116,6 +138,12 @@ moon add mldong/moon-file-storage-cos
 - 分片除最后一片外每片不得小于 1 MiB（比 AWS 的 5 MB 宽），存储契约的分片档本来就是
   5 MiB，这条腿不需要为契约改任何参数。完成件的 ETag 带 `-N` 后缀且带引号，
   本端口不存 ETag，不必为它特判。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；COS 原生协议客户端另在
+[`mldong/moon-cos`](https://github.com/mldong/moon-cos)。
 
 ## 许可
 

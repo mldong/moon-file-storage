@@ -6,6 +6,14 @@ FTP 后端的适配层：把 `PaiGack/ftp` 这个纯 MoonBit 客户端接到存�
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-ftp/ftp",
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "这一腿不用连服务端就能拿到的读数：能力位与响亮拒绝" {
   let platform = @ftp.FtpPlatform::new(
     @ftp.FtpPlatformConfig::new(
@@ -84,12 +92,27 @@ async test "这一腿不用连服务端就能拿到的读数：能力位与响�
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-ftp
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。载体 `PaiGack/ftp` 由本件的 `moon.mod` 钉着，装本件时自动进，
+不用单独 add。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 `domain` 给的是这台 FTP 对外的访问前缀；不给就用拨号地址拼一条 `ftp://host:port/`——FTP 的
 对象地址本来就能从端点算出来。IPv6 端点请显式给 `domain`。口令是配置里的明文字段，这个类型
 不派生 `Show`/`ToJson`，所以它不会自己进日志或进记录。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；载体库的缺陷与修复在
+[`PaiGack/moonbit_ftp`](https://github.com/PaiGack/moonbit_ftp)。
 
 ## 许可
 

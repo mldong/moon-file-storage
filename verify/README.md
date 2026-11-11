@@ -12,6 +12,17 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/storage",
+  "mldong/moon-file-storage-local/local",
+  "mldong/moon-file-storage-recorder-file/file" @record,
+  "mldong/moon-file-storage-verify/contract",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+}
+```
+
+```moonbit
 async test "一条腿的形状：造平台、包成 Fixture、把正文交出去" {
   let root = @fs.tmpdir(prefix="moonfs-verify-doc") catch {
     err => fail("tmpdir: " + err.to_string())
@@ -51,8 +62,19 @@ async test "一条腿的形状：造平台、包成 Fixture、把正文交出去
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-verify
+moon add mldong/moon-file-storage-local
+moon add mldong/moon-file-storage-recorder-file
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。上面那段拿 local 当示例后端，接自己那一族时把
+`mldong/moon-file-storage-local` 换成对应适配件即可。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放测试包那个 `moon.pkg` 里，且要写 `import { … } for "test"`：这份契约只在测试里跑，
+写普通 `import { … }` 会报 unused_package 警告。
 
 ## 判据两侧都要下真断言
 

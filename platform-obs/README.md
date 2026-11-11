@@ -8,6 +8,18 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-obs/obs",
+  "mldong/moon-hutool/http" @transport,
+  "mldong/moon-obs/auth" @obsauth,
+  "mldong/moon-obs/config" @obsconfig,
+  "mldong/moon-obs/obs" @obssdk,
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "能力位里 acl 是真的；预签名是本地算出来的，一条请求都不发" {
   let transport : &@transport.Transport = @transport.AsyncHttpTransport::new()
   let client = @obssdk.Client::new(
@@ -86,8 +98,18 @@ async test "没给 domain 就在发出请求之前拒；私有桶的地址不该
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-obs
+moon add mldong/moon-obs
+moon add mldong/moon-hutool
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 `mldong/moon-obs` 已在注册表上，本模块的 `moon.mod` 就直接钉它那一代。开发期曾经靠根
 `moon.work` 把未发布的隔壁仓挂成 member（`moon.mod` 的 `import` 只收"注册表＋版本"
@@ -122,6 +144,12 @@ moon add mldong/moon-file-storage-obs
   （`1..10000` 之外）**在发出请求之前**拒——这一格由 SDK 本地校验，落 `InvalidInput`。
 - 签名 scope 里的区域**不被端点比对**（签错区域仍 200，真桶实测）：不要拿签名当"区域
   对不对"的校验手段；域名里的区域填错会从路由侧回 404 `NoSuchBucket`，两件事不是一回事。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；OBS 原生协议客户端另在
+[`mldong/moon-obs`](https://github.com/mldong/moon-obs)。
 
 ## 许可
 

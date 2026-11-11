@@ -122,6 +122,19 @@ CI 每轮真打真桶），本仓 `verify/obs_contract` 是同一篇正文换载
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage/storage",
+  "mldong/moon-file-storage-local/local",
+  "mldong/moon-file-storage-recorder-file/file" @record,
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/io",
+  "moonbitlang/core/encoding/utf8",
+}
+```
+
+```moonbit
 struct ReadmeRootSink {
   bytes : Array[Byte]
 }
@@ -214,6 +227,12 @@ moon add moonbitlang/async
 你的包若收到 `... does not declare supported_targets` 警告（依赖的包声明了它），
 在自己的 `moon.pkg` 里补同款一行即可。
 
+装完先跑一遍 `moon check --target wasm`：它照你 `moon.pkg` 里那份 import 真解析一次，少一条就报
+"containing module is not imported"。`moonbitlang/async` 当前会替自己发三条
+`depends on experimental package moonbitlang/core/async` 告警——那三条由 async 自己的包发出，
+消费侧 `allow-experimental-packages` 压不掉，不是你的配置错了；本仓 CI 的零警告闸按同一口径
+只剔这一种形状（判据在 `scripts/own-warn.sh`）。
+
 ### 克隆源码并验证
 
 本仓是 `moon.work` 工作区。以下命令在另一目录克隆源码，再进入仓库根目录检查、构建、测试与运行
@@ -235,6 +254,73 @@ moon run --target wasm examples/cmd/main
 ```bash
 bash scripts/module-manifest-check.sh
 bash scripts/readme-check.sh
+```
+
+`readme-check.sh` 抽的是各 README「最小用法」里的那些块，连块里的 `import { … }` 一起抽——
+文档写的 import 与 `moon add` 清单就是被判的那一份，不是门禁自己在别处备的一份。
+
+## 怎么确定性地跑
+
+哪一档不需要凭据、哪一档要哪几个 env、跑完该看到什么，逐条写在这里。免凭据那一档在任一台装好
+工具链的机器上都应该给出同一读数。
+
+**免凭据档**（仓库根目录，不带任何 env）：
+
+```bash
+moon test --target wasm -j 1 --no-render
+moon test --target native -j 1 --no-render
+```
+
+两档各打印一行 `Total tests: N, passed: N, failed: 0`。N 不写在这份文档里，钉在
+`.github/workflows/ci.yml` 的 `EXPECTED_TESTS` 上，与用例改动同笔更新。native 档还要一套这个平台
+认得的 C 工具链：Windows 上要 MSVC（`cl.exe` 或 `clang-cl.exe`，MinGW 那套不被 native 后端接受，
+缺时就报 `Windows native backend requires MSVC Build Tools`），Linux／macOS 用系统 `cc` 即可；
+本机跑不动时，那一档的权威读数是 CI 里同一条命令的输出。
+
+不带凭据时每条 live 腿各打一行 `SKIP IS NOT A PASS`。跳过几行是**算**出来的：CI 按"这条腿要的那批
+env 本轮到不到位"逐条累加，多一行少一行都红。SKIP 不是绿灯，它只说明这一档要的真端点今天不在场。
+
+两条本机容易踩的空读数：**你的 shell 里带着上面任何一族 env，全量 `moon test` 就真的打公网**，
+网络抖一下就是 `cos network: timeout` 那样一条红——要确定性读数就先在干净 shell 里跑，或按下面的
+包名逐腿跑。命令一律带 `--target`：不带时 `moon check`／`moon test` 读的是上一次建好的那一档，
+会回一句 `NO work to do`，那不是读数。
+
+**逐条腿单独跑**：`moon test --target wasm -j 1 --no-render <包>`。包名、它要什么、不给会怎样：
+
+| 包 | 这一腿验的是 | 需要的 env |
+|---|---|---|
+| `verify/local_contract` | 本机磁盘那条腿跑完整份契约正文 | 无 |
+| `verify/refuse_contract` | 能力位全 false 时每一族都在动手前拒 | 无 |
+| `verify/facade` | 门面 20 个入口的编排行为 | 无 |
+| `verify/s3_contract` | S3 与 S3 兼容端点 | `S3_LIVE_ENDPOINT` `S3_LIVE_BUCKET` `S3_LIVE_REGION` `S3_LIVE_AK` `S3_LIVE_SK`；canned ACL 那一档另读 `S3_ACL_ENDPOINT` `S3_ACL_AK` `S3_ACL_SK` |
+| `verify/qiniu_contract` | 七牛 Kodo 原生协议 | `KODO_AK` `KODO_SK` `KODO_BUCKET`（可选 `KODO_DOMAIN`） |
+| `verify/ftp_contract` | FTP（任一 vsftpd 实例） | `FTP_HOST` `FTP_USER` `FTP_PASS`（可选 `FTP_PORT` `FTP_DOMAIN`） |
+| `verify/ftps_contract` | FTPS 显式 `AUTH TLS` | `FTPS_HOST` `FTPS_USER` `FTPS_PASS`（可选 `FTPS_PORT` `FTPS_DOMAIN` `FTPS_TRUST_PEM`） |
+| `verify/oss_contract` | 阿里云 OSS | `OSS_AK` `OSS_SK` `OSS_BUCKET` `OSS_REGION`（可选 `OSS_DOMAIN`） |
+| `verify/cos_contract` | 腾讯 COS | `COS_AK` `COS_SK` `COS_BUCKET` `COS_REGION`（可选 `COS_DOMAIN`） |
+| `verify/obs_contract` | 华为 OBS | `OBS_AK` `OBS_SK` `OBS_BUCKET` `OBS_REGION`（可选 `OBS_DOMAIN`） |
+
+`*_DOMAIN` 两家的 `COS_DOMAIN`／`OBS_DOMAIN` **给了也不生效**，只响亮记一笔长度：自定义域名那两条
+各有实测限制，原因写在表边脚注⑥⑨。本轮前缀另给一个 `<家>_RUN_TAG`（不给就用该腿的兜底值——
+`verify/s3_contract` 那腿取毫秒时刻），多轮并跑或复用同一只桶时靠它互不干扰。
+OSS／COS／OBS 三家的真端点读数由各自仓的 CI 每轮提供，本仓这条 CI 刻意不带凭据。
+
+**真端点从哪来**：本仓不给起服务端的脚本——被动端口段与 TLS 证书是服务端侧的事，脚本替你决定不了。
+两条自备档的最低要求：`verify/s3_contract` 要一台 S3 兼容服务（任一台 MinIO，`S3_LIVE_ENDPOINT`
+指过去；这一腿不建桶，`S3_LIVE_BUCKET` 所指那只要先存在）；`verify/ftp_contract`／
+`verify/ftps_contract` 要一台开了被动端口段的 vsftpd，FTPS 那台还要配好证书，私有 CA 用
+`FTPS_TRUST_PEM` 给 PEM 路径。七牛／OSS／COS／OBS 四档只能拿真账号跑。缺任何一项的读数都是同一句
+`SKIP IS NOT A PASS`，不会蒙着跑也不会假装绿。
+
+**示例**：`moon run --target wasm examples/cmd/main` 零网络、真读写本机临时目录，末尾几行是
+
+```text
+saved url=https://files.example.invalid/uploads/hello size=21
+exists: true
+download read=hello from the facade
+get_file platform=local-1
+deleted=true exists_now=false
+example finished, workspace removed
 ```
 
 ## 新接一个平台

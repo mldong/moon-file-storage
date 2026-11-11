@@ -6,6 +6,18 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage/storage",
+  "mldong/moon-file-storage-local/local",
+  "mldong/moon-file-storage-recorder-file/file" @record,
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/core/encoding/utf8",
+}
+```
+
+```moonbit
 async test "写进去的文件就在盘上，删掉之后只剩空目录" {
   let root = @fs.tmpdir(prefix="moonfs-readme-local") catch {
     err => fail("tmpdir: " + err.to_string())
@@ -52,8 +64,23 @@ async test "写进去的文件就在盘上，删掉之后只剩空目录" {
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-local
+moon add mldong/moon-file-storage-recorder-file
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。`moonbitlang/core/*`（如 `encoding/utf8`）属标准库，随工具链
+在场，不用单独装。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)。
 
 ## 许可
 

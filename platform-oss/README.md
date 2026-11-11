@@ -7,6 +7,18 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-oss/oss",
+  "mldong/moon-hutool/http" @transport,
+  "mldong/moon-oss/auth" @ossauth,
+  "mldong/moon-oss/config" @ossconfig,
+  "mldong/moon-oss/oss" @osssdk,
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "能力位报 false 的那一族就地拒绝；预签名是本地算出来的，一条请求都不发" {
   let transport : &@transport.Transport = @transport.AsyncHttpTransport::new()
   let client = @osssdk.Client::new(
@@ -62,8 +74,18 @@ async test "能力位报 false 的那一族就地拒绝；预签名是本地算�
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-oss
+moon add mldong/moon-oss
+moon add mldong/moon-hutool
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 `mldong/moon-oss` 已在注册表上，本模块的 `moon.mod` 就直接钉它那一代。开发期曾经靠一份
 本地 `moon.work` 把未发布的隔壁仓挂成 member（`moon.mod` 的 `import` 只收"注册表＋版本"
@@ -91,6 +113,12 @@ import`），发版后那份已删。
   发出去就是 `SignatureDoesNotMatch`。有效期上限 604800 秒（永久密钥那一档），越界在本地拒。
 - 分片除最后一片外每片不得小于 100KB；存储契约的分片档本来就是 5 MiB，所以这条腿不需要
   为契约改任何参数。完成件的 ETag 带 `-N` 后缀，本端口不存 ETag，不必为它特判。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；OSS 原生协议客户端另在
+[`mldong/moon-oss`](https://github.com/mldong/moon-oss)。
 
 ## 许可
 

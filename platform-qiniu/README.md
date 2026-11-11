@@ -6,6 +6,17 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-qiniu/qiniu",
+  "mldong/moon-kodo/auth" @kodoauth,
+  "mldong/moon-kodo/config" @kodoconfig,
+  "mldong/moon-kodo/kodo",
+  "mldong/moon-hutool/http" @transport,
+}
+```
+
+```moonbit
 test "预签名两档：GET 签得出私有 URL，PUT 按参照实现响亮拒绝" {
   let transport = @transport.AsyncHttpTransport::new()
   let auth = @kodoauth.Auth::new("ak-example", "sk-example")
@@ -58,8 +69,17 @@ test "预签名两档：GET 签得出私有 URL，PUT 按参照实现响亮拒�
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-qiniu
+moon add mldong/moon-kodo
+moon add mldong/moon-hutool
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 ## 用之前要知道的几件事
 
@@ -73,6 +93,12 @@ moon add mldong/moon-file-storage-qiniu
   给的是嵌套对象 `x-qn-meta`，本适配层已经把它折回 `FileInfo.user_metadata`。
 - 错误分档只把 612 当成"对象不存在"（`NotFound`）；目标位已有同名对象是 614，
   服务端的其它状态码原样进 `Platform` 的文案并带上 reqid。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；Kodo 原生协议客户端另在
+[`mldong/moon-kodo`](https://github.com/mldong/moon-kodo)。
 
 ## 许可
 

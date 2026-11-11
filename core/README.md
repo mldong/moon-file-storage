@@ -6,6 +6,13 @@
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "记录是意图加存储回填的字段，不是调用方自己拼的字符串" {
   let draft = @model.FileInfo::draft("local-1", "uploads", "report", "pdf")
   assert_eq(draft.url, "")
@@ -130,6 +137,12 @@ async test "装上本机后端与记录器，把一次上传跑通" {
 依赖本库的包若收到 `... does not declare supported_targets` 警告（依赖的包声明了它），
 在自己的 `moon.pkg` 里补一行即可，值与依赖声明同款：`supported_targets = "wasm+native+js"`
 （按你的实际构建档位收窄亦可）。
+
+## 源码与反馈
+
+这一件（模型、两个端口与 `Service` 门面）与全部适配、契约正文同住在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；各后端的能力格子与
+issue 入口都在那份仓的 README 上。
 
 ## 许可
 

@@ -6,6 +6,17 @@ S3 与 S3 兼容端点（MinIO、阿里云 / 腾讯云 / 七牛的 S3 兼容层�
 ## 最小用法
 
 ```moonbit
+import {
+  "mldong/moon-file-storage/model",
+  "mldong/moon-file-storage-s3/s3",
+  "mldong/moon-s3/s3" @sdk,
+  "mldong/moon-s3/sigv4",
+  "mldong/moon-hutool/http" @transport,
+  "moonbitlang/async",
+}
+```
+
+```moonbit
 async test "预签名是本地算出来的，不发出请求也能给出可核验的 URL" {
   let client = @sdk.Client::new(
     @sdk.Config::new(
@@ -53,11 +64,27 @@ async test "预签名是本地算出来的，不发出请求也能给出可核�
 ## 装法
 
 ```bash
+moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-s3
+moon add mldong/moon-s3
+moon add mldong/moon-hutool
+moon add moonbitlang/async
 ```
+
+上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+
+`import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
+`*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。
 
 `domain` 给的是这个桶对外的访问前缀，`base_path` 当前不参与寻址（对象与列举都按调用方给的
 key/path 定位）。
+
+## 源码与反馈
+
+这一件的源码、契约腿读数与 issue 入口都在
+[`mldong/moon-file-storage`](https://github.com/mldong/moon-file-storage)；S3 客户端与
+Signature V4 签名另在 [`mldong/moon-s3`](https://github.com/mldong/moon-s3)。
 
 ## 许可
 
