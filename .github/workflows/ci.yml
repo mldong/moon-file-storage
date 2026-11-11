@@ -135,6 +135,8 @@ jobs:
       - name: README snippet check
         run: |
           export MOON_HOME="$HOME/.moon"
+          # 先证这道闸敢红（五条文档判据各注入一个坏样本），再跑真编译真跑。
+          bash scripts/readme-check.sh --selftest
           bash scripts/readme-check.sh
 
       - name: Generated interface is up to date
