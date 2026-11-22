@@ -1,6 +1,6 @@
 name = "mldong/moon-file-storage"
 
-version = "0.1.10"
+version = "0.1.11"
 
 license = "Apache-2.0"
 
@@ -10,7 +10,7 @@ description = "File storage models, the platform and recorder ports, and the ser
 
 import {
   "moonbitlang/async@0.22.7",
-  "mldong/moon-hutool@0.1.8",
+  "mldong/moon-hutool@0.1.9",
 }
 
 readme = "README.md"

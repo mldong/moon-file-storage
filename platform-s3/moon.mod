@@ -1,6 +1,6 @@
 name = "mldong/moon-file-storage-s3"
 
-version = "0.1.8"
+version = "0.1.9"
 
 license = "Apache-2.0"
 
@@ -9,9 +9,9 @@ preferred_target = "wasm"
 description = "S3 platform adapter for moon-file-storage"
 
 import {
-  "mldong/moon-hutool@0.1.8",
-  "mldong/moon-file-storage@0.1.10",
-  "mldong/moon-s3@0.1.4",
+  "mldong/moon-hutool@0.1.9",
+  "mldong/moon-file-storage@0.1.11",
+  "mldong/moon-s3@0.1.5",
   "moonbitlang/async@0.22.7",
 }
 
