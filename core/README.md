@@ -59,7 +59,7 @@ async test "记录是意图加存储回填的字段，不是调用方自己拼�
 
 ```bash
 moon add mldong/moon-file-storage
-moon add moonbitlang/async
+moon add moonbitlang/async@0.22.7
 moon add mldong/moon-file-storage-local
 moon add mldong/moon-file-storage-recorder-file
 ```
@@ -81,7 +81,7 @@ moon add mldong/moon-obs
 moon add mldong/moon-file-storage-ftp      # 载体 PaiGack/ftp，依赖自动进
 ```
 
-记录器也可以按 `Recorder` 端口自实现。代次现读各 `moon.mod`。`moon add` 之后把下面这些 import
+记录器也可以按 `Recorder` 端口自实现。代次现读各 `moon.mod`。工具链：moonc 0.10.22 或更新（本仓用到 `radix=` 命名参数；CI 每轮装 latest）。`moon add` 之后把下面这些 import
 写进你的 `moon.pkg`（MoonBit 的传递依赖不会自动可见，少一条就会报 "containing module is not
 imported"）：
 

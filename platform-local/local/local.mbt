@@ -395,7 +395,7 @@ fn part_path(dir : String, part_number : Int32) -> String {
 /// A part file is named by its number, so a name that is not decimal ASCII is
 /// not a part — read as absent rather than guessed at.
 fn parse_part_number(name : String) -> Int32? {
-  let value = Some(@string.parse_int64(name, base=10)) catch { _ => None }
+  let value = Some(@string.parse_int64(name, radix=10)) catch { _ => None }
   match value {
     Some(number) if number >= 1L && number <= 10000L => Some(number.to_int())
     _ => None

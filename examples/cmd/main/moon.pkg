@@ -13,7 +13,6 @@ import {
   "mldong/moon-file-storage-qiniu/qiniu",
   "mldong/moon-file-storage-ftp/ftp",
   "mldong/moon-s3/sigv4",
-  "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/io",
   "moonbitlang/core/encoding/utf8",

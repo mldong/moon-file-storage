@@ -85,7 +85,7 @@ pub(all) struct FileInfo {
 pub fn FileInfo::copy_destination(Self, Self, Int64) -> Self
 pub fn FileInfo::draft(String, String, String, String) -> Self
 pub fn FileInfo::equal(Self, Self) -> Bool
-pub fn FileInfo::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn FileInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn FileInfo::not_equal(Self, Self) -> Bool
 pub fn FileInfo::stamped(Self, Stamp) -> Self
 pub fn FileInfo::to_json(Self) -> @json.Json
@@ -109,7 +109,7 @@ pub(all) struct FilePartInfo {
   etag : String
 }
 pub fn FilePartInfo::equal(Self, Self) -> Bool
-pub fn FilePartInfo::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn FilePartInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn FilePartInfo::not_equal(Self, Self) -> Bool
 pub fn FilePartInfo::to_json(Self) -> @json.Json
 
@@ -120,7 +120,7 @@ pub(all) struct HashInfo {
   sha256 : String?
 }
 pub fn HashInfo::equal(Self, Self) -> Bool
-pub fn HashInfo::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn HashInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn HashInfo::not_equal(Self, Self) -> Bool
 pub fn HashInfo::to_json(Self) -> @json.Json
 

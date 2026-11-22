@@ -78,11 +78,11 @@ moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-oss
 moon add mldong/moon-oss
 moon add mldong/moon-hutool
-moon add moonbitlang/async
+moon add moonbitlang/async@0.22.7
 ```
 
 上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
-"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。
+"containing module is not imported"。代次现读各模块 `moon.mod` 的 `version`。工具链：moonc 0.10.22 或更新（本仓用到 `radix=` 命名参数；CI 每轮装 latest）。
 
 `import` 块写在你放代码那个包的 `moon.pkg` 里：别名在主文件里用就写普通 `import { … }`，只在
 `*_test.mbt`（黑盒测试）里用则要写 `import { … } for "test"`，否则会报 unused_package 警告。

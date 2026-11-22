@@ -66,12 +66,12 @@ moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-verify
 moon add mldong/moon-file-storage-local
 moon add mldong/moon-file-storage-recorder-file
-moon add moonbitlang/async
+moon add moonbitlang/async@0.22.7
 ```
 
 上面 import 块里每一条都要有对应的一发 `moon add`：MoonBit 的传递依赖不会自动可见，少一条就报
 "containing module is not imported"。上面那段拿 local 当示例后端，接自己那一族时把
-`mldong/moon-file-storage-local` 换成对应适配件即可。代次现读各模块 `moon.mod` 的 `version`。
+`mldong/moon-file-storage-local` 换成对应适配件即可。代次现读各模块 `moon.mod` 的 `version`。工具链：moonc 0.10.22 或更新（本仓用到 `radix=` 命名参数；CI 每轮装 latest）。
 
 `import` 块写在你放测试包那个 `moon.pkg` 里，且要写 `import { … } for "test"`：这份契约只在测试里跑，
 写普通 `import { … }` 会报 unused_package 警告。

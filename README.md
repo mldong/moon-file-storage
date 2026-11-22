@@ -121,6 +121,8 @@ CI 每轮真打真桶），本仓 `verify/obs_contract` 是同一篇正文换载
 
 ## 最小用法
 
+下面的 `import { … }` 块写进消费工程的 `moon.pkg`；直接贴进 `.mbt` 会报 `[E3001] Invalid import declaration here`。
+
 ```moonbit
 import {
   "mldong/moon-file-storage/model",
@@ -212,7 +214,7 @@ cd storage-demo
 moon add mldong/moon-file-storage
 moon add mldong/moon-file-storage-local
 moon add mldong/moon-file-storage-recorder-file
-moon add moonbitlang/async
+moon add moonbitlang/async@0.22.7
 ```
 
 已有项目可跳过创建步骤，进入自己的模块目录执行上述 `moon add`；若项目使用 `moon.work`，
@@ -223,7 +225,7 @@ moon add moonbitlang/async
 `mldong/moon-file-storage-ftp`（配第三方件 `PaiGack/ftp`；FTPS 走本件的 `tls`／`trust_pem_file` 两开关）、
 `mldong/moon-file-storage-oss`（配 `mldong/moon-oss`）、`mldong/moon-file-storage-cos`（配 `mldong/moon-cos`）、
 `mldong/moon-file-storage-obs`（配 `mldong/moon-obs`）。
-代次现读各模块 `moon.mod` 的 `version`。
+代次现读各模块 `moon.mod` 的 `version`。工具链：moonc 0.10.22 或更新（本仓用到 `radix=` 命名参数；CI 每轮装 latest）。
 你的包若收到 `... does not declare supported_targets` 警告（依赖的包声明了它），
 在自己的 `moon.pkg` 里补同款一行即可。
 
