@@ -1,6 +1,6 @@
 name = "mldong/moon-file-storage-qiniu"
 
-version = "0.1.8"
+version = "0.1.9"
 
 license = "Apache-2.0"
 
@@ -10,7 +10,7 @@ description = "Qiniu Kodo platform adapter for moon-file-storage"
 
 import {
   "mldong/moon-hutool@0.1.8",
-  "mldong/moon-file-storage@0.1.9",
+  "mldong/moon-file-storage@0.1.10",
   "mldong/moon-kodo@0.20.1",
   "moonbitlang/async@0.22.7",
 }
