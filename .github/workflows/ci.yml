@@ -50,7 +50,7 @@ jobs:
       # 别再拿上一行加增量：这条线每次加包、每次给 SDK 补档、每次改工作区形状都要重跑一遍再改。
       EXPECTED_TESTS: "102"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install MoonBit toolchain (latest)
         run: |
@@ -162,7 +162,7 @@ jobs:
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: What triggered this publish
         env:
