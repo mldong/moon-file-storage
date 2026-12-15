@@ -42,18 +42,28 @@ fn draft(url : String, size : Int64, status : String) -> @model.FileInfo {
 }
 
 ///|
-fn part(
+fn part_on(
+  platform : String,
   upload_id : String,
   number : Int32,
   etag : String,
 ) -> @model.FilePartInfo {
   @model.FilePartInfo::{
-    platform: "local-1",
+    platform,
     upload_id,
     part_number: number,
     size: 100L,
     etag,
   }
+}
+
+///|
+fn part(
+  upload_id : String,
+  number : Int32,
+  etag : String,
+) -> @model.FilePartInfo {
+  part_on("local-1", upload_id, number, etag)
 }
 
 ///|
@@ -214,7 +224,7 @@ async test "delete answers whether the row was there" {
 }
 
 ///|
-async test "parts are keyed by upload id and part number" {
+async test "parts are keyed by platform, upload id and part number" {
   let root = fresh_root("parts")
   let recorder = recorder_for(root)
   let _ = recorder.save_file_part(part("up-1", 1, "etag-a")) catch {
@@ -232,7 +242,7 @@ async test "parts are keyed by upload id and part number" {
   let before = recorder.part_rows() catch {
     error => fail("part_rows raised " + error_name(error))
   }
-  let _ = recorder.delete_file_part_by_upload_id("up-1") catch {
+  let _ = recorder.delete_file_part_by_upload_id("local-1", "up-1") catch {
     error => fail("delete parts raised " + error_name(error))
   }
   let after = recorder.part_rows() catch {
@@ -267,4 +277,52 @@ async test "a corrupt record raises instead of looking absent" {
   }
   remove_root(root)
   assert_eq(outcome, "Recorder")
+}
+
+///|
+/// 不同后端可能给出同一个 upload_id 与 part_number：记录器必须按
+/// `(platform, upload_id, part_number)` 隔离，保存不能互相覆盖，按会话清理也只能删
+/// 当前后端的那一档。
+async test "parts from different platforms sharing an upload id stay separate" {
+  let root = fresh_root("parts-platform")
+  let recorder = recorder_for(root)
+  let _ = recorder.save_file_part(
+    part_on("local-1", "shared-upload", 1, "local-first"),
+  ) catch {
+    error => fail("local part raised " + error_name(error))
+  }
+  let _ = recorder.save_file_part(
+    part_on("s3-1", "shared-upload", 1, "s3-etag"),
+  ) catch {
+    error => fail("s3 part raised " + error_name(error))
+  }
+  let _ = recorder.save_file_part(
+    part_on("local-1", "other-upload", 1, "other-etag"),
+  ) catch {
+    error => fail("other upload part raised " + error_name(error))
+  }
+  // 同一后端的重试仍替换旧行，不制造重复记录。
+  let _ = recorder.save_file_part(
+    part_on("local-1", "shared-upload", 1, "local-retry"),
+  ) catch {
+    error => fail("local retry raised " + error_name(error))
+  }
+  let before = recorder.part_rows() catch {
+    error => fail("part_rows raised " + error_name(error))
+  }
+  let _ = recorder.delete_file_part_by_upload_id("local-1", "shared-upload") catch {
+    error => fail("delete local parts raised " + error_name(error))
+  }
+  let after = recorder.part_rows() catch {
+    error => fail("part_rows raised " + error_name(error))
+  }
+  let rows = line_count(root + "/file_parts.jsonl")
+  remove_root(root)
+  assert_eq(before.length(), 3)
+  assert_eq(before.map(p => p.etag).filter(e => e == "local-retry").length(), 1)
+  assert_eq(after.length(), 2)
+  assert_eq(after.filter(p => p.platform == "s3-1").length(), 1)
+  assert_eq(after.filter(p => p.platform == "s3-1")[0].etag, "s3-etag")
+  assert_eq(after.filter(p => p.upload_id == "other-upload").length(), 1)
+  assert_eq(rows, 2)
 }

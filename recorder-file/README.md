@@ -1,7 +1,9 @@
 # mldong/moon-file-storage-recorder-file
 
 把上传记录落成本机 JSON Lines：一行一条对象记录，分片子记录另存一张。换后端不改这一层，
-想换存法（数据库、云端表）也只换这一层——它实现的是 `Recorder` 端口。
+想换存法（数据库、云端表）也只换这一层——它实现的是 `Recorder` 端口。分片记录以
+`(platform, upload_id, part_number)` 为键、按 `(platform, upload_id)` 清理，不同后端即使返回
+相同的会话号或分片号也不会互相覆盖、误删。
 
 ## 最小用法
 
@@ -15,7 +17,7 @@ import {
 ```
 
 ```moonbit
-async test "记录写得进读得出，按会话号清理子记录" {
+async test "记录写得进读得出，按后端与会话号清理子记录" {
   let root = @fs.tmpdir(prefix="moonfs-readme-record") catch {
     err => fail("tmpdir: " + err.to_string())
   }
@@ -65,7 +67,7 @@ async test "记录写得进读得出，按会话号清理子记录" {
     _ => fail("part_rows raised")
   }
   assert_eq(parts.length(), 1)
-  let _ = recorder.delete_file_part_by_upload_id("up-1") catch {
+  let _ = recorder.delete_file_part_by_upload_id("local-9", "up-1") catch {
     _ => fail("delete_file_part_by_upload_id raised")
   }
   let cleared = recorder.delete(info.url) catch {

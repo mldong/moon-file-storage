@@ -112,7 +112,7 @@ pub async fn Service::complete_multipart(
     .complete_multipart(staged, given)
     .with_upload_status(@model.upload_status_complete)
   self.recorder.update(done)
-  self.recorder.delete_file_part_by_upload_id(upload_id)
+  self.recorder.delete_file_part_by_upload_id(platform.name(), upload_id)
   done
 }
 
@@ -126,7 +126,7 @@ pub async fn Service::abort_multipart(
   let upload_id = check_session(info, "abort_multipart")
   let platform = self.pick(info.platform)
   platform.abort_multipart(info)
-  self.recorder.delete_file_part_by_upload_id(upload_id)
+  self.recorder.delete_file_part_by_upload_id(platform.name(), upload_id)
   let _ = self.recorder.delete(info.url)
 }
 

@@ -153,38 +153,64 @@ pub impl @platform.Platform for StubPlatform with fn init_multipart(
 
 ///|
 pub impl @platform.Platform for StubPlatform with fn upload_part(
-  _self,
-  _info : @model.FileInfo,
-  _part_number : Int32,
+  self,
+  info : @model.FileInfo,
+  part_number : Int32,
   _source : @model.UploadSource,
 ) -> @model.FilePartInfo raise @model.StorageError {
-  raise NotSupported("stub has no multipart")
+  if self.declines {
+    raise NotSupported("stub has no multipart")
+  }
+  let upload_id = match info.upload_id {
+    Some(id) => id
+    None => ""
+  }
+  @model.FilePartInfo::{
+    platform: self.platform,
+    upload_id,
+    part_number,
+    size: 1L,
+    etag: "stub-etag",
+  }
 }
 
 ///|
 pub impl @platform.Platform for StubPlatform with fn list_parts(
-  _self,
+  self,
   _info : @model.FileInfo,
   _part_number_marker : Int32,
 ) -> @model.PartPage raise @model.StorageError {
-  raise NotSupported("stub has no multipart")
+  if self.declines {
+    raise NotSupported("stub has no multipart")
+  }
+  @model.PartPage::{
+    parts: [],
+    is_truncated: false,
+    next_part_number_marker: None,
+  }
 }
 
 ///|
 pub impl @platform.Platform for StubPlatform with fn complete_multipart(
-  _self,
-  _info : @model.FileInfo,
+  self,
+  info : @model.FileInfo,
   _parts : Array[@model.FilePartInfo],
 ) -> @model.FileInfo raise @model.StorageError {
-  raise NotSupported("stub has no multipart")
+  if self.declines {
+    raise NotSupported("stub has no multipart")
+  }
+  info
 }
 
 ///|
 pub impl @platform.Platform for StubPlatform with fn abort_multipart(
-  _self,
+  self,
   _info : @model.FileInfo,
 ) -> Unit raise @model.StorageError {
-  raise NotSupported("stub has no multipart")
+  if self.declines {
+    raise NotSupported("stub has no multipart")
+  }
+  ()
 }
 
 ///|
@@ -263,6 +289,7 @@ struct StubRecorder {
   saves : @ref.Ref[Int32]
   deletes : @ref.Ref[Int32]
   rows : @ref.Ref[Array[@model.FileInfo]]
+  part_deletes : @ref.Ref[Array[(String, String)]]
 }
 
 ///|
@@ -273,6 +300,7 @@ fn stub_recorder(duplicate : Bool, broken : Bool) -> StubRecorder {
     saves: @ref.Ref(0),
     deletes: @ref.Ref(0),
     rows: @ref.Ref([]),
+    part_deletes: @ref.Ref([]),
   }
 }
 
@@ -348,10 +376,11 @@ pub impl @recorder.Recorder for StubRecorder with fn save_file_part(
 
 ///|
 pub impl @recorder.Recorder for StubRecorder with fn delete_file_part_by_upload_id(
-  _self,
-  _upload_id : String,
+  self,
+  platform : String,
+  upload_id : String,
 ) -> Unit raise @model.StorageError {
-  ()
+  self.part_deletes.val.push((platform, upload_id))
 }
 
 ///|
@@ -650,4 +679,52 @@ async test "init_multipart leaves an INITIATE row the later steps can find" {
   assert_eq(staged.upload_status, Some(@model.upload_status_initiate))
   assert_eq(staged.upload_id, Some("stub-upload"))
   assert_eq(recorder.saves.val, 1)
+}
+
+///|
+/// 两个后端返回同一个会话号、同一个分片号时，清理分片子记录必须带平台：
+/// 只清当前后端的 `(platform, upload_id)`，不能误删另一后端的同号会话。
+async test "multipart part cleanup is scoped to the platform" {
+  let alpha = stub_platform("alpha", false, true)
+  let beta = stub_platform("beta", false, true)
+  let recorder = stub_recorder(false, false)
+  let service = @storage.Service::new([alpha, beta], recorder)
+  let alpha_draft = @model.FileInfo::draft(
+    "alpha", "uploads", "stub.txt", "txt",
+  )
+  let beta_draft = @model.FileInfo::draft("beta", "uploads", "stub.txt", "txt")
+  let alpha_staged = service.init_multipart(alpha_draft) catch {
+    error => fail("alpha init_multipart raised " + error_name(error))
+  }
+  let beta_staged = service.init_multipart(beta_draft) catch {
+    error => fail("beta init_multipart raised " + error_name(error))
+  }
+  assert_eq(alpha_staged.upload_id, Some("stub-upload"))
+  assert_eq(beta_staged.upload_id, Some("stub-upload"))
+  let alpha_part = service.upload_part(
+    alpha_staged,
+    1,
+    @model.UploadSource::Bytes(@utf8.encode("a")),
+  ) catch {
+    error => fail("alpha upload_part raised " + error_name(error))
+  }
+  let beta_part = service.upload_part(
+    beta_staged,
+    1,
+    @model.UploadSource::Bytes(@utf8.encode("b")),
+  ) catch {
+    error => fail("beta upload_part raised " + error_name(error))
+  }
+  assert_eq(alpha_part.platform, "alpha")
+  assert_eq(beta_part.platform, "beta")
+  let _ = service.complete_multipart(alpha_staged, Some([alpha_part])) catch {
+    error => fail("alpha complete_multipart raised " + error_name(error))
+  }
+  service.abort_multipart(beta_staged) catch {
+    error => fail("beta abort_multipart raised " + error_name(error))
+  }
+  let scopes = recorder.part_deletes.val
+  assert_eq(scopes.length(), 2)
+  assert_eq(scopes[0], ("alpha", "stub-upload"))
+  assert_eq(scopes[1], ("beta", "stub-upload"))
 }

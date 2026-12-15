@@ -294,8 +294,10 @@ pub impl @recorder.Recorder for FileRecorder with fn delete(self, url : String) 
 }
 
 ///|
-/// Parts are keyed by `(upload_id, part_number)`: re-sending the same part
-/// replaces its row instead of duplicating it, which is what a retry loop needs.
+/// Parts are keyed by `(platform, upload_id, part_number)`: re-sending the same
+/// part on the same backend replaces its row instead of duplicating it, which
+/// is what a retry loop needs; another backend is free to reuse the same upload
+/// id and part number without clobbering this row.
 pub impl @recorder.Recorder for FileRecorder with fn save_file_part(
   self,
   part : @model.FilePartInfo,
@@ -303,7 +305,9 @@ pub impl @recorder.Recorder for FileRecorder with fn save_file_part(
   let rows = read_parts(self.config.root_dir)
   let next : Array[@model.FilePartInfo] = []
   for row in rows {
-    if row.upload_id != part.upload_id || row.part_number != part.part_number {
+    if row.platform != part.platform ||
+      row.upload_id != part.upload_id ||
+      row.part_number != part.part_number {
       next.push(row)
     }
   }
@@ -312,14 +316,18 @@ pub impl @recorder.Recorder for FileRecorder with fn save_file_part(
 }
 
 ///|
+/// Delete only the rows of one backend's multipart session. An upload id is not
+/// globally unique across backends, so matching on `upload_id` alone would wipe
+/// another backend's session with the same token.
 pub impl @recorder.Recorder for FileRecorder with fn delete_file_part_by_upload_id(
   self,
+  platform : String,
   upload_id : String,
 ) -> Unit raise @model.StorageError {
   let rows = read_parts(self.config.root_dir)
   let kept : Array[@model.FilePartInfo] = []
   for row in rows {
-    if row.upload_id != upload_id {
+    if row.platform != platform || row.upload_id != upload_id {
       kept.push(row)
     }
   }

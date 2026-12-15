@@ -16,7 +16,7 @@ pub struct FileRecorder {
 }
 pub fn FileRecorder::config(Self) -> FileRecorderConfig
 pub async fn FileRecorder::delete(Self, String) -> Bool raise @model.StorageError
-pub async fn FileRecorder::delete_file_part_by_upload_id(Self, String) -> Unit raise @model.StorageError
+pub async fn FileRecorder::delete_file_part_by_upload_id(Self, String, String) -> Unit raise @model.StorageError
 pub async fn FileRecorder::get_by_url(Self, String) -> @model.FileInfo? raise @model.StorageError
 pub fn FileRecorder::new(FileRecorderConfig) -> Self
 pub async fn FileRecorder::part_rows(Self) -> Array[@model.FilePartInfo] raise @model.StorageError

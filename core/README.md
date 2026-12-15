@@ -50,6 +50,8 @@ async test "记录是意图加存储回填的字段，不是调用方自己拼�
 - 能力位说的是这套存储有没有这一族，不是这一次调用会不会成功。声称没有的成员被问到必须以
   `NotSupported` 拒掉，且要在动手之前拒——发出去收一个端点错误码不算拒绝。
 - 记录落不下去时不撤回已写好的对象：账没落地是看得见的失败。
+- 分片记录以 `(platform, upload_id, part_number)` 为键、按 `(platform, upload_id)` 清理：不同后端
+  即使返回相同的会话号或分片号，也互不覆盖、互不误删。
 - 门面上遇到"这个后端没有这一族"给空值（`None` / `false`），与参考件 x-file-storage
   （dromara/x-file-storage，Java 生态统一文件存储框架，
   https://github.com/dromara/x-file-storage）的
