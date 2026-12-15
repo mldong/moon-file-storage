@@ -1,6 +1,6 @@
 name = "mldong/moon-file-storage"
 
-version = "0.1.11"
+version = "0.1.12"
 
 license = "Apache-2.0"
 
