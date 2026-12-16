@@ -1,6 +1,6 @@
 name = "mldong/moon-file-storage-obs"
 
-version = "0.1.10"
+version = "0.1.11"
 
 license = "Apache-2.0"
 
@@ -15,7 +15,7 @@ description = "Huawei Cloud OBS platform adapter for moon-file-storage"
 // 依赖解析；换 SDK 代次时这一行要与 `moon-obs` 仓里的 `version` 同步（接力式 pin，别单改）。
 import {
   "mldong/moon-hutool@0.1.9",
-  "mldong/moon-file-storage@0.1.12",
+  "mldong/moon-file-storage@0.1.13",
   "mldong/moon-obs@0.20.2",
   "moonbitlang/async@0.22.7",
 }
