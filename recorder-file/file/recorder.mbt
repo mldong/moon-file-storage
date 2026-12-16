@@ -1,24 +1,26 @@
 ///|
 /// File-backed recorder: one JSON Lines file per record kind under `root_dir`.
 ///
-/// Each operation reads the whole record file, applies the change and writes it
-/// back. That is deliberate at this size: the recorder is a small index, and the
-/// alternative (append plus compaction) needs a lock this filesystem port does
-/// not expose. The trade-off is stated rather than hidden — two writers racing on
-/// one root can lose rows, so this recorder serves single-writer deployments
-/// until a real store replaces it.
+/// Each operation is serialized by an in-process gate and an exclusive advisory
+/// lock on `.moonfs-recorder.lock`, then reads the whole record file, applies the
+/// change and replaces the file through a temp file plus atomic rename. Concurrent
+/// tasks and multiple recorder instances over one root therefore cannot lose or
+/// corrupt each other's rows; the cost is one lock round-trip per operation, which
+/// is acceptable for this small index.
 ///
 /// Records are keyed by `FileInfo.url`, the same key the reference framework's
-/// `FileRecorder` uses (`getFileInfo(url)` / `delete(url)`).
+/// `FileRecorder` uses (`getFileInfo(url)` / `delete(url)`). Parts are keyed by
+/// `(platform, upload_id, part_number)`.
 
 ///|
 pub struct FileRecorder {
   priv config : FileRecorderConfig
+  priv gate : @async.Mutex
 }
 
 ///|
 pub fn FileRecorder::new(config : FileRecorderConfig) -> FileRecorder {
-  { config, }
+  { config, gate: @async.Mutex(), }
 }
 
 ///|
@@ -31,6 +33,9 @@ let records_name : String = "files.jsonl"
 
 ///|
 let parts_name : String = "file_parts.jsonl"
+
+///|
+let lock_name : String = ".moonfs-recorder.lock"
 
 ///|
 fn recorder_error(detail : String) -> @model.StorageError {
@@ -73,6 +78,18 @@ fn parent_of(path : String) -> String {
 }
 
 ///|
+async fn open_lock(root_dir : String) -> @fs.File raise @model.StorageError {
+  let path = record_file(root_dir, lock_name)
+  let parent = parent_of(path)
+  @fs.mkdir(parent, recursive=true, allow_exist=true) catch {
+    error => raise os_detail("mkdir", parent, error)
+  }
+  @fs.open(path, mode=ReadWrite, create_mode=OpenOrCreate) catch {
+    error => raise os_detail("open lock", path, error)
+  }
+}
+
+///|
 async fn read_text(path : String) -> String raise @model.StorageError {
   let exists = @fs.exists(path) catch {
     error => raise os_detail("stat", path, error)
@@ -96,8 +113,14 @@ async fn write_text(
   @fs.mkdir(parent, recursive=true, allow_exist=true) catch {
     error => raise os_detail("mkdir", parent, error)
   }
-  @fs.write_file(path, @utf8.encode(text)) catch {
-    error => raise os_detail("write", path, error)
+  // Write a complete temp file and swap it into place: a concurrent reader (or a
+  // crashed writer) can never observe a half-written JSON Lines file.
+  let tmp = path + ".tmp"
+  @fs.write_file(tmp, @utf8.encode(text)) catch {
+    error => raise os_detail("write", tmp, error)
+  }
+  @fs.rename(tmp, path, replace=true) catch {
+    error => raise os_detail("rename", path, error)
   }
 }
 
@@ -225,6 +248,14 @@ pub impl @recorder.Recorder for FileRecorder with fn save(
   self,
   info : @model.FileInfo,
 ) -> Bool raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let records = read_records(self.config.root_dir)
   let mut duplicate = false
   for record in records {
@@ -250,6 +281,14 @@ pub impl @recorder.Recorder for FileRecorder with fn update(
   self,
   info : @model.FileInfo,
 ) -> Unit raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let records = read_records(self.config.root_dir)
   let updated : Array[@model.FileInfo] = []
   for record in records {
@@ -267,6 +306,14 @@ pub impl @recorder.Recorder for FileRecorder with fn get_by_url(
   self,
   url : String,
 ) -> @model.FileInfo? raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let records = read_records(self.config.root_dir)
   let mut found : @model.FileInfo? = None
   for record in records {
@@ -279,6 +326,14 @@ pub impl @recorder.Recorder for FileRecorder with fn get_by_url(
 
 ///|
 pub impl @recorder.Recorder for FileRecorder with fn delete(self, url : String) -> Bool raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let records = read_records(self.config.root_dir)
   let kept : Array[@model.FileInfo] = []
   for record in records {
@@ -302,6 +357,14 @@ pub impl @recorder.Recorder for FileRecorder with fn save_file_part(
   self,
   part : @model.FilePartInfo,
 ) -> Unit raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let rows = read_parts(self.config.root_dir)
   let next : Array[@model.FilePartInfo] = []
   for row in rows {
@@ -324,6 +387,14 @@ pub impl @recorder.Recorder for FileRecorder with fn delete_file_part_by_upload_
   platform : String,
   upload_id : String,
 ) -> Unit raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   let rows = read_parts(self.config.root_dir)
   let kept : Array[@model.FilePartInfo] = []
   for row in rows {
@@ -350,6 +421,14 @@ pub extend FileRecorder with @recorder.Recorder::{
 pub async fn FileRecorder::record_rows(
   self : FileRecorder,
 ) -> Array[@model.FileInfo] raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   read_records(self.config.root_dir)
 }
 
@@ -357,5 +436,13 @@ pub async fn FileRecorder::record_rows(
 pub async fn FileRecorder::part_rows(
   self : FileRecorder,
 ) -> Array[@model.FilePartInfo] raise @model.StorageError {
+  self.gate.acquire()
+  defer self.gate.release()
+  let lock = open_lock(self.config.root_dir)
+  defer lock.close()
+  lock.lock(@fs.Lock::Exclusive) catch {
+    error => raise os_detail("lock", self.config.root_dir, error)
+  }
+  defer lock.unlock()
   read_parts(self.config.root_dir)
 }

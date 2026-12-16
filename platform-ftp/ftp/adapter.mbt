@@ -17,13 +17,18 @@
 ///    行为与未加 FTPS 之前逐字节相同。
 pub struct FtpPlatform {
   config : FtpPlatformConfig
+  /// Serializes whole port calls over the single control connection. The client
+  /// locks individual commands itself, but a multi-command adapter operation
+  /// (save's ensure-dir/upload/read-back, download's transfer/close) must not
+  /// interleave with another operation's commands or its `226` wrap-up read.
+  priv gate : @async.Mutex
   mut session : @ftplib.FTPClient?
   mut shut : Bool
 }
 
 ///|
 pub fn FtpPlatform::new(config : FtpPlatformConfig) -> FtpPlatform {
-  { config, session: None, shut: false, }
+  { config, gate: @async.Mutex(), session: None, shut: false, }
 }
 
 ///|
@@ -337,6 +342,8 @@ pub impl @platform.Platform for FtpPlatform with fn save(
   }
   let key = normalize_key(@model.object_key(info.base_path, info.filename))
   let remote = remote_of(key)
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   ensure_dir(client, dir_of_key(key))
   put_source(client, remote, source)
@@ -374,6 +381,8 @@ pub impl @platform.Platform for FtpPlatform with fn get_file(self, url : String)
       )
   }
   let key = normalize_key(key)
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   match lookup(client, key) {
     Some(entry) if entry.type_ == @ftplib.EntryType::File =>
@@ -388,6 +397,8 @@ pub impl @platform.Platform for FtpPlatform with fn exists(
   info : @model.FileInfo,
 ) -> Bool raise @model.StorageError {
   let key = object_key_of(info)
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   match lookup(client, key) {
     Some(entry) => entry.type_ == @ftplib.EntryType::File
@@ -401,6 +412,8 @@ pub impl @platform.Platform for FtpPlatform with fn delete(
   info : @model.FileInfo,
 ) -> Bool raise @model.StorageError {
   let key = object_key_of(info)
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   match lookup(client, key) {
     // 目录不是对象：与"本来就没有"同一档，不把 `DELE` 打在服务端必然回 550 的路径上
@@ -422,6 +435,8 @@ pub impl @platform.Platform for FtpPlatform with fn download(
   writer : &@io.Writer,
 ) -> Unit raise @model.StorageError {
   let remote = remote_of(object_key_of(info))
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   let response = @ftplib.retr(client, remote) catch {
     err => raise map_error(err)
@@ -527,6 +542,8 @@ pub impl @platform.Platform for FtpPlatform with fn same_move(
   }
   let from_key = object_key_of(source)
   let key = normalize_key(@model.object_key(dest.base_path, dest.filename))
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   match lookup(client, from_key) {
     Some(entry) if entry.type_ == @ftplib.EntryType::File => ()
@@ -569,6 +586,8 @@ pub impl @platform.Platform for FtpPlatform with fn list_files(
 ) -> @model.FileListing raise @model.StorageError {
   let dir = normalize_key(path)
   let remote = if dir.is_empty() { "/" } else { "/" + dir }
+  self.gate.acquire()
+  defer self.gate.release()
   let client = self.attached()
   let entries = @ftplib.list(client, remote) catch {
     err => raise map_error(err)

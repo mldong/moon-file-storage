@@ -291,9 +291,10 @@ async fn run_minio(
   let parts = recorder.part_rows() catch {
     error => fail("part_rows: " + error_name(error))
   }
-  let rows = @fs.readdir(root) catch {
+  let entries = @fs.readdir(root) catch {
     error => fail("readdir: " + error.to_string())
   }
+  let rows = entries.filter(name => name.has_suffix(".jsonl"))
   let _ = @fs.rmdir(root, recursive=true) catch {
     error => println("cleanup " + root + " raised " + error.to_string())
   }

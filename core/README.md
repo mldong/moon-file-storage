@@ -52,6 +52,8 @@ async test "记录是意图加存储回填的字段，不是调用方自己拼�
 - 记录落不下去时不撤回已写好的对象：账没落地是看得见的失败。
 - 分片记录以 `(platform, upload_id, part_number)` 为键、按 `(platform, upload_id)` 清理：不同后端
   即使返回相同的会话号或分片号，也互不覆盖、互不误删。
+- `Recorder` 实现要对并发读写负责：同一记录根上的读改写必须串行化或等价原子化；自带的
+  `FileRecorder` 用按 root 的锁与临时文件原子替换兑现这条。
 - 门面上遇到"这个后端没有这一族"给空值（`None` / `false`），与参考件 x-file-storage
   （dromara/x-file-storage，Java 生态统一文件存储框架，
   https://github.com/dromara/x-file-storage）的

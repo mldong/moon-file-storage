@@ -3,6 +3,10 @@
 /// session scoped by `(platform, upload_id)`: two backends that happen to hand
 /// out the same `upload_id` or `part_number` must not overwrite or delete each
 /// other's rows.
+///
+/// Implementations must serialize concurrent read-modify-write operations over
+/// the same store (or make them equivalently atomic): concurrent multipart
+/// uploads and object saves must not lose rows or expose half-written state.
 pub(open) trait Recorder {
   async fn save(Self, @model.FileInfo) -> Bool raise @model.StorageError
   async fn update(Self, @model.FileInfo) -> Unit raise @model.StorageError

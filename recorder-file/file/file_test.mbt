@@ -326,3 +326,221 @@ async test "parts from different platforms sharing an upload id stay separate" {
   assert_eq(after.filter(p => p.upload_id == "other-upload").length(), 1)
   assert_eq(rows, 2)
 }
+
+///|
+/// 并发保存同一上传会话（以及两个后端同号的会话）时，每一条分片记录都必须
+/// 留在盘上：读改写必须串行化，不能出现最后写者覆盖前一条。
+async test "concurrent part saves keep every row" {
+  let root = fresh_root("concurrent-parts")
+  let recorder = recorder_for(root)
+  let tasks : Array[async () -> Unit] = []
+  for i in 0..<32 {
+    let n = i
+    tasks.push(async fn() {
+      let platform = if n % 2 == 0 { "local-1" } else { "s3-1" }
+      let part = part_on(
+        platform,
+        "shared-upload",
+        n / 2 + 1,
+        "etag-" + n.to_string(),
+      )
+      let _ = recorder.save_file_part(part) catch {
+        error => fail("concurrent part raised " + error_name(error))
+      }
+    })
+  }
+  let _ = @async.all(tasks)
+  let rows = recorder.part_rows() catch {
+    error => fail("part_rows raised " + error_name(error))
+  }
+  let lines = line_count(root + "/file_parts.jsonl")
+  remove_root(root)
+  assert_eq(rows.length(), 32)
+  assert_eq(lines, 32)
+  assert_eq(rows.filter(p => p.platform == "local-1").length(), 16)
+  assert_eq(rows.filter(p => p.platform == "s3-1").length(), 16)
+}
+
+///|
+/// 多个记录器实例指向同一 root 时也必须串行：这模拟跨进程写者，验证的是锁文件
+/// 而不是仅靠单实例内的 `Mutex`。
+async test "concurrent file saves across recorder instances keep every row" {
+  let root = fresh_root("concurrent-files")
+  let tasks : Array[async () -> Unit] = []
+  for i in 0..<24 {
+    let n = i
+    tasks.push(async fn() {
+      let recorder = recorder_for(root)
+      let url = "https://files.invalid/uploads/conc-" + n.to_string() + ".txt"
+      let _ = recorder.save(draft(url, 10L, "SUCCESS")) catch {
+        error => fail("concurrent save raised " + error_name(error))
+      }
+    })
+  }
+  let _ = @async.all(tasks)
+  let rows = recorder_for(root).record_rows() catch {
+    error => fail("record_rows raised " + error_name(error))
+  }
+  let lines = line_count(root + "/files.jsonl")
+  remove_root(root)
+  assert_eq(rows.length(), 24)
+  assert_eq(lines, 24)
+}
+
+///|
+/// 并发更新/删除不同 url：每个读改写都必须看到上一笔的结果，不能丢更新。
+async test "concurrent updates and deletes keep the ledger consistent" {
+  let root = fresh_root("concurrent-edit")
+  let recorder = recorder_for(root)
+  for i in 0..<24 {
+    let url = "https://files.invalid/uploads/edit-" + i.to_string() + ".txt"
+    let _ = recorder.save(draft(url, 1L, "uploading")) catch {
+      error => fail("seed save raised " + error_name(error))
+    }
+  }
+  let tasks : Array[async () -> Unit] = []
+  for i in 0..<24 {
+    let n = i
+    tasks.push(async fn() {
+      let url = "https://files.invalid/uploads/edit-" + n.to_string() + ".txt"
+      if n % 3 == 0 {
+        let _ = recorder.delete(url) catch {
+          error => fail("concurrent delete raised " + error_name(error))
+        }
+      } else {
+        let _ = recorder.update(draft(url, 99L, "UPDATED")) catch {
+          error => fail("concurrent update raised " + error_name(error))
+        }
+      }
+    })
+  }
+  let _ = @async.all(tasks)
+  let rows = recorder.record_rows() catch {
+    error => fail("record_rows raised " + error_name(error))
+  }
+  let lines = line_count(root + "/files.jsonl")
+  remove_root(root)
+  assert_eq(rows.length(), 16)
+  assert_eq(lines, 16)
+  assert_eq(rows.filter(r => r.upload_status == Some("UPDATED")).length(), 16)
+  assert_eq(rows.filter(r => r.size == Some(99L)).length(), 16)
+}
+
+///|
+/// 并发保存与按 `(platform, upload_id)` 清理交错：清理只能删自己的后端会话，
+/// 另一后端同号会话与新会话必须完整留存。
+async test "concurrent part saves and scoped cleanup do not cross platforms" {
+  let root = fresh_root("concurrent-scope")
+  let recorder = recorder_for(root)
+  for i in 0..<8 {
+    let _ = recorder.save_file_part(
+      part_on("local-1", "shared", i + 1, "local-" + i.to_string()),
+    ) catch {
+      error => fail("seed local part raised " + error_name(error))
+    }
+    let _ = recorder.save_file_part(
+      part_on("s3-1", "shared", i + 1, "s3-" + i.to_string()),
+    ) catch {
+      error => fail("seed s3 part raised " + error_name(error))
+    }
+  }
+  let tasks : Array[async () -> Unit] = []
+  tasks.push(async fn() {
+    let _ = recorder.delete_file_part_by_upload_id("local-1", "shared") catch {
+      error => fail("scoped delete raised " + error_name(error))
+    }
+  })
+  for i in 8..<16 {
+    let n = i
+    tasks.push(async fn() {
+      let _ = recorder.save_file_part(
+        part_on("s3-1", "shared", n + 1, "s3-" + n.to_string()),
+      ) catch {
+        error => fail("s3 part raised " + error_name(error))
+      }
+    })
+    tasks.push(async fn() {
+      let _ = recorder.save_file_part(
+        part_on("local-1", "other", n - 7, "other-" + n.to_string()),
+      ) catch {
+        error => fail("other part raised " + error_name(error))
+      }
+    })
+  }
+  let _ = @async.all(tasks)
+  let rows = recorder.part_rows() catch {
+    error => fail("part_rows raised " + error_name(error))
+  }
+  let lines = line_count(root + "/file_parts.jsonl")
+  remove_root(root)
+  assert_eq(rows.length(), 24)
+  assert_eq(lines, 24)
+  assert_eq(
+    rows.filter(p => p.platform == "s3-1" && p.upload_id == "shared").length(),
+    16,
+  )
+  assert_eq(
+    rows
+    .filter(p => p.platform == "local-1" && p.upload_id == "shared")
+    .length(),
+    0,
+  )
+  assert_eq(
+    rows.filter(p => p.platform == "local-1" && p.upload_id == "other").length(),
+    8,
+  )
+}
+
+///|
+/// 读写并发：更新期间另一个任务反复读记录，不能读到半截 JSON 或抛解析错误。
+async test "concurrent readers never observe a partial record file" {
+  let root = fresh_root("concurrent-read")
+  let recorder = recorder_for(root)
+  for i in 0..<8 {
+    let url = "https://files.invalid/uploads/read-" + i.to_string() + ".txt"
+    let _ = recorder.save(draft(url, 1L, "uploading")) catch {
+      error => fail("seed save raised " + error_name(error))
+    }
+  }
+  let bad_reads = @ref.Ref(0)
+  let tasks : Array[async () -> Unit] = []
+  for i in 0..<8 {
+    let n = i
+    tasks.push(async fn() {
+      let url = "https://files.invalid/uploads/read-" + n.to_string() + ".txt"
+      for round in 0..<4 {
+        let _ = recorder.update(
+          draft(url, (round + 2).to_int64() + 1L, "UPDATED"),
+        ) catch {
+          error => fail("update raised " + error_name(error))
+        }
+      }
+    })
+  }
+  for _ in 0..<4 {
+    tasks.push(async fn() {
+      let _ = @async.all([
+        async fn() {
+          for _ in 0..<12 {
+            let rows = recorder.record_rows() catch {
+              _ => {
+                bad_reads.val = bad_reads.val + 1
+                []
+              }
+            }
+            if rows.length() != 8 {
+              bad_reads.val = bad_reads.val + 1
+            }
+          }
+        },
+      ])
+    })
+  }
+  let _ = @async.all(tasks)
+  let rows = recorder.record_rows() catch {
+    error => fail("record_rows raised " + error_name(error))
+  }
+  remove_root(root)
+  assert_eq(bad_reads.val, 0)
+  assert_eq(rows.length(), 8)
+}

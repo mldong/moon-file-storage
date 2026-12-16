@@ -201,3 +201,38 @@ async test "the request shape is checked before the endpoint is touched" {
     crlf.has_prefix("InvalidInput: ftp key must not contain CR or LF"),
   )
 }
+
+///|
+/// 并发调用同一平台：适配层的 gate 必须让它们逐个尝试并干净地释放锁（不会
+/// 交错同一条控制连接，也不会死锁）；这里用必然连不上的本机端口，只看并发
+/// 路径下的错误分档与后续可用性。
+async test "concurrent calls on one ftp platform fail cleanly without deadlock" {
+  let platform = @ftp.FtpPlatform::new(unreachable_config())
+  let tasks : Array[async () -> String] = []
+  for _ in 0..<4 {
+    tasks.push(async fn() {
+      try {
+        let _ = platform.exists(stamped_path(draft("note"), "note.txt"))
+        "no-error"
+      } catch {
+        err => text_of(err)
+      }
+    })
+  }
+  let outcomes = @async.all(tasks)
+  let mut failures = 0
+  for outcome in outcomes {
+    if outcome.has_prefix("Platform: ftp transport") {
+      failures = failures + 1
+    }
+  }
+  // gate 释放后平台仍能接受下一次调用（同样因端口不可达而报连接档）。
+  let after = try {
+    let _ = platform.exists(stamped_path(draft("note"), "note.txt"))
+    "no-error"
+  } catch {
+    err => text_of(err)
+  }
+  assert_eq(failures, 4)
+  assert_true(after.has_prefix("Platform: ftp transport"))
+}

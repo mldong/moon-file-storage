@@ -2,6 +2,7 @@ import {
   "mldong/moon-file-storage/model",
   "mldong/moon-file-storage/platform",
   "PaiGack/ftp" @ftplib,
+  "moonbitlang/async",
   "moonbitlang/async/io",
   "moonbitlang/async/tls",
 }
@@ -11,7 +12,6 @@ import {
 import {
   "mldong/moon-file-storage/model",
   "mldong/moon-file-storage-ftp/ftp",
-  "moonbitlang/async",
   "moonbitlang/core/encoding/utf8",
 } for "test"
 

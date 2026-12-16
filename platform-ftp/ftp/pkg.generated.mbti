@@ -16,6 +16,7 @@ pub struct FtpPlatform {
   config : FtpPlatformConfig
   mut session : @PaiGack/ftp.FTPClient?
   mut shut : Bool
+  // private fields
 }
 pub async fn FtpPlatform::abort_multipart(Self, @model.FileInfo) -> Unit raise @model.StorageError
 pub fn FtpPlatform::capabilities(Self) -> @model.Capabilities

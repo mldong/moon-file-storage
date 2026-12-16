@@ -254,9 +254,10 @@ async fn run_qiniu(ak : String, sk : String, bucket : String) -> Unit {
   let parts = recorder.part_rows() catch {
     err => fail("part_rows: " + storage_text(err))
   }
-  let rows = @fs.readdir(root) catch {
+  let entries = @fs.readdir(root) catch {
     err => fail("readdir: " + err.to_string())
   }
+  let rows = entries.filter(name => name.has_suffix(".jsonl"))
   let _ = @fs.rmdir(root, recursive=true) catch {
     err => println("cleanup " + root + " raised " + err.to_string())
   }
