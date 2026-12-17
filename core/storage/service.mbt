@@ -67,6 +67,79 @@ pub fn Service::capabilities(
 }
 
 ///|
+/// Per-target write gate used by `Service::save`: concurrent overwrites of the
+/// same object must finish object-write and recorder-update in the same order,
+/// otherwise the ledger can keep the previous size while the object has the new
+/// bytes. Keyed by `platform|object_key`; refcounted so idle keys do not leak.
+priv struct SaveGate {
+  mu : @async.Mutex
+  mut refs : Int32
+}
+
+///|
+priv struct SaveGateTable {
+  rows : Map[String, SaveGate]
+}
+
+///|
+let save_gates : SaveGateTable = { rows: Map([]), }
+
+///|
+priv struct SaveGateLease {
+  table : SaveGateTable
+  key : String
+  gate : SaveGate
+  mut acquired : Bool
+}
+
+///|
+fn SaveGateTable::lease(self : SaveGateTable, key : String) -> SaveGateLease {
+  let gate = match self.rows.get(key) {
+    Some(gate) => {
+      gate.refs += 1
+      gate
+    }
+    None => {
+      let gate : SaveGate = { mu: @async.Mutex(), refs: 1, }
+      self.rows[key] = gate
+      gate
+    }
+  }
+  { table: self, key, gate, acquired: false, }
+}
+
+///|
+async fn SaveGateLease::wait(self : SaveGateLease) -> Unit noraise {
+  self.gate.mu.acquire()
+  self.acquired = true
+}
+
+///|
+fn SaveGateLease::release(self : SaveGateLease) -> Unit {
+  if self.acquired {
+    self.gate.mu.release()
+  }
+  self.gate.refs -= 1
+  if self.gate.refs == 0 {
+    self.table.rows.remove(self.key) |> ignore
+  }
+}
+
+///|
+/// Record a newly written object; if a row for this URL already exists, rewrite
+/// it so its size/create-time/metadata match the object that just replaced it.
+async fn Service::record_or_update(
+  self : Service,
+  info : @model.FileInfo,
+) -> Bool raise @model.StorageError {
+  let recorded = self.recorder.save(info)
+  if !recorded {
+    self.recorder.update(info)
+  }
+  recorded
+}
+
+///|
 /// `intent.platform` selects the storage; the clock is stamped here (a record
 /// without a creation time cannot be aged out later), and `path`, `url` and
 /// `size` come back from the platform that wrote the object.
@@ -81,6 +154,12 @@ pub async fn Service::save(
   if !platform.capabilities().metadata && intent.user_metadata.length() > 0 {
     raise NotSupported(platform.name() + " cannot store user metadata")
   }
+  let guard_key = platform.name() +
+    "|" +
+    @model.object_key(intent.base_path, intent.filename)
+  let lease = save_gates.lease(guard_key)
+  defer lease.release()
+  lease.wait()
   let named = intent.with_platform(platform.name())
   let stamped = named.with_create_time(@date.now_millis())
   let saved = platform.save(stamped, source)
@@ -91,13 +170,9 @@ pub async fn Service::save(
         platform.name() + " declined the save, so nothing was recorded",
       )
   }
-  let recorded = self.recorder.save(info)
+  let recorded = self.record_or_update(info)
   if !recorded {
-    // The object is written and the row is not: the reference framework leaves
-    // both facts as they are, so say so rather than pretending the save was
-    // recorded.
-    let head = "recorder kept the existing row for " + info.url
-    println(head + "; this call's object is unrecorded")
+    println("recorder updated the existing row for " + info.url)
   }
   info
 }

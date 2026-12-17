@@ -119,10 +119,10 @@ moon add moonbitlang/async@0.22.7
 
 - **只有 virtual-hosted 寻址**：path 风格的对象请求一律 403 `VirtualHostDomainRequired`
   （真桶实测），所以配置面没有"寻址风格"开关，SDK 的 `path_style_url` 本身永远响亮拒绝。
-- `domain` 目前只支持 SDK 那个虚主机前缀（`https://<bucket>.obs.<region>.myhuaweicloud.com`）。
-  自定义域名实测过两半：DNS 已解析、http 能路由进桶（403 是 ACL 的答案），但测试桶上
-  **443 的证书没绑**（https 撞 TLS 名称不匹配），而本 SDK 只拼 `https://`——所以这一位
-  现在照 `platform-cos` 的姿势响亮忽略，不默默拿它派生公开 URL。
+- `domain` 可以是 SDK 派生的虚主机前缀（`https://<bucket>.obs.<region>.myhuaweicloud.com`），也可以是
+  桶侧已绑定的自定义域名：SDK 的 `Config::with_domain` 支持自定义 host（寻址档实测用 `http://`，
+  因为测试桶 443 证书没绑该域名），配置里的 host 与 `domain` 保持一致时预签名串也绑同一 `Host`。
+  没给 `domain` 就在发出任何请求之前拒。
 - **canned ACL 报 true**：`public-read` 生效后匿名 GET 200、改回 `private` 又 403，可逆；
   原生面允许匿名请求（`403 AccessDenied` 是 ACL 的答案，不是兼容面那种
   `400 NotSupportAnonymous`），所以公开读 URL 在原生面是真能打开的。`private`／

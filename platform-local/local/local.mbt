@@ -49,6 +49,27 @@ fn join_path(root : String, relative : String) -> String {
 }
 
 ///|
+/// Keys are confined to the local root: backslashes and `..` segments are
+/// rejected before any filesystem call so a crafted key cannot read or write
+/// outside `root_dir`.
+fn validate_relative_key(relative : String) -> String raise @model.StorageError {
+  if relative.contains("\\") {
+    raise @model.StorageError::InvalidInput(
+      "local key must not contain a backslash: " + relative,
+    )
+  }
+  let key = trim_leading_slash(relative)
+  for segment in key.split("/") {
+    if segment == ".." {
+      raise @model.StorageError::InvalidInput(
+        "local key must not escape the storage root: " + relative,
+      )
+    }
+  }
+  key
+}
+
+///|
 /// An object is addressed by its key, and "no key" is not the root directory.
 /// The contract suite found this: a draft whose `path` was never stamped turned
 /// an `exists`/`delete` call into an attempt to unlink the storage root itself.
@@ -56,7 +77,7 @@ fn object_path(
   root : String,
   relative : String,
 ) -> String raise @model.StorageError {
-  let key = trim_leading_slash(relative)
+  let key = validate_relative_key(relative)
   if key.is_empty() {
     raise @model.StorageError::InvalidInput("local object needs a path")
   }
@@ -121,11 +142,10 @@ pub impl @platform.Platform for LocalPlatform with fn name(self) -> String {
 ///|
 /// Self-reported capability: local storage has no presigned URL and no ACL, and
 /// it cannot carry object metadata that the filesystem has no place for.
-/// Multipart, same-platform copy and move are real here (see the multipart and
-/// copy sections below); `list_files` describes the filesystem, but the port has
-/// no listing method yet, so that flag is not a callable promise. Reporting any
-/// of the absent ones as `true` would let the contract suite pass on a branch
-/// that does nothing.
+/// Multipart, same-platform copy/move and single-level listing are real here
+/// (see the multipart, copy and list_files sections below). Presigned URL, ACL
+/// and metadata are declared absent so the contract suite rejects them early
+/// instead of passing on a branch that does nothing.
 pub impl @platform.Platform for LocalPlatform with fn capabilities(_self) -> @model.Capabilities {
   @model.Capabilities::{
     multipart_upload: true,
@@ -154,18 +174,28 @@ async fn write_source(
   @fs.mkdir(parent, recursive=true, allow_exist=true) catch {
     error => raise os_detail("mkdir", parent, error)
   }
-  let tmp = path + ".tmp-" + new_upload_id()
+  let tmp = path + ".moonfs-tmp-" + new_upload_id()
   match source {
     @model.UploadSource::Bytes(data) =>
       @fs.write_file(tmp, data) catch {
-        error => raise os_detail("write", tmp, error)
+        error => {
+          @fs.remove(tmp) catch {
+            _ => ()
+          }
+          raise os_detail("write", tmp, error)
+        }
       }
     @model.UploadSource::Path(from) => {
       let data = @fs.read_file(from) catch {
         error => raise os_detail("read source", from, error)
       }
       @fs.write_file(tmp, data) catch {
-        error => raise os_detail("write", tmp, error)
+        error => {
+          @fs.remove(tmp) catch {
+            _ => ()
+          }
+          raise os_detail("write", tmp, error)
+        }
       }
     }
     @model.UploadSource::Stream(reader, _length) => {
@@ -206,8 +236,10 @@ pub impl @platform.Platform for LocalPlatform with fn save(
   if info.filename.is_empty() {
     raise @model.StorageError::InvalidInput("local save needs a filename")
   }
-  let key = @model.object_key(info.base_path, info.filename)
-  let target = join_path(self.config.root_dir, key)
+  let key = validate_relative_key(
+    @model.object_key(info.base_path, info.filename),
+  )
+  let target = object_path(self.config.root_dir, key)
   let size = write_source(target, source)
   Some(stored(info, key, url_of(self.config.domain, key), size))
 }
@@ -239,7 +271,7 @@ pub impl @platform.Platform for LocalPlatform with fn get_file(
         "url is not under this platform domain: " + url,
       )
   }
-  let target = join_path(self.config.root_dir, key)
+  let target = object_path(self.config.root_dir, key)
   let exists = @fs.exists(target) catch {
     error => raise os_detail("stat", target, error)
   }
@@ -311,7 +343,7 @@ pub impl @platform.Platform for LocalPlatform with fn exists(
   self,
   info : @model.FileInfo,
 ) -> Bool raise @model.StorageError {
-  let target = join_path(self.config.root_dir, info.path)
+  let target = object_path(self.config.root_dir, info.path)
   @fs.exists(target) catch {
     error => raise os_detail("stat", target, error)
   }
@@ -363,6 +395,17 @@ pub impl @platform.Platform for LocalPlatform with fn download(
     error => raise os_detail("write destination", info.path, error)
   }
 }
+
+///|
+/// One in-process gate serializes completing/aborting a local multipart session:
+/// concurrent completes of the same session otherwise race reading parts while
+/// another removes the session directory after its merge.
+priv struct LocalCompleteGate {
+  mu : @async.Mutex
+}
+
+///|
+let local_complete_gate : LocalCompleteGate = { mu: @async.Mutex(), }
 
 ///|
 /// Local multipart sessions keep the reference framework's shape: the parts live
@@ -549,6 +592,25 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
   let upload_id = require_upload_id(info)
   let target = object_path(self.config.root_dir, info.path)
   let dir = session_dir(target, upload_id)
+  local_complete_gate.mu.acquire()
+  defer local_complete_gate.mu.release()
+  let dir_exists = @fs.exists(dir) catch {
+    error => raise os_detail("stat", dir, error)
+  }
+  if !dir_exists {
+    let target_exists = @fs.exists(target) catch {
+      error => raise os_detail("stat", target, error)
+    }
+    if target_exists {
+      let size = @fs.file_size(target) catch {
+        error => raise os_detail("stat", target, error)
+      }
+      return stamp_target(self.config, info, info.path, upload_id, Some(size))
+    }
+    raise @model.StorageError::NotFound(
+      "local multipart session is missing: " + upload_id,
+    )
+  }
   // The caller's list is not necessarily in part order, and merging in arrival
   // order would build a different object than the one asked for.
   let ordered : Array[@model.FilePartInfo] = []
@@ -557,7 +619,7 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
   }
   // 合并也先写同目录临时文件再原子 rename：读侧不会在写一半时读到半截对象，
   // 并发完成同一目标也不会把两路 write_at 交错进同一个文件。
-  let staging = target + ".tmp-" + new_upload_id()
+  let staging = target + ".moonfs-tmp-" + new_upload_id()
   let file = @fs.create(staging, allow_existing=true) catch {
     error => raise os_detail("create", staging, error)
   }
@@ -588,7 +650,14 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
     }
   }
   @fs.rmdir(dir, recursive=true) catch {
-    error => raise os_detail("remove parts", dir, error)
+    error => {
+      let still = @fs.exists(dir) catch {
+        error2 => raise os_detail("stat", dir, error2)
+      }
+      if still {
+        raise os_detail("remove parts", dir, error)
+      }
+    }
   }
   // The size comes back from the file the merge produced, not from a sum kept in
   // here: the caller is about to hand that number to a record.
@@ -608,6 +677,8 @@ pub impl @platform.Platform for LocalPlatform with fn abort_multipart(
   let upload_id = require_upload_id(info)
   let target = object_path(self.config.root_dir, info.path)
   let dir = session_dir(target, upload_id)
+  local_complete_gate.mu.acquire()
+  defer local_complete_gate.mu.release()
   let exists = @fs.exists(dir) catch {
     error => raise os_detail("stat", dir, error)
   }
@@ -689,8 +760,11 @@ async fn same_operation(
       "same_" + op + " source is not on this platform: " + src.path,
     )
   }
-  let key = @model.object_key(dest.base_path, dest.filename)
-  (source, join_path(config.root_dir, key), key)
+  let key = validate_relative_key(
+    @model.object_key(dest.base_path, dest.filename),
+  )
+  let target = object_path(config.root_dir, key)
+  (source, target, key)
 }
 
 ///|
@@ -744,7 +818,7 @@ pub impl @platform.Platform for LocalPlatform with fn list_files(
   filename_prefix : String,
   _marker : String?,
 ) -> @model.FileListing raise @model.StorageError {
-  let relative = trim_leading_slash(path)
+  let relative = validate_relative_key(path)
   let dir = join_path(self.config.root_dir, relative)
   let dirs : Array[@model.ListedDir] = []
   let files : Array[@model.ListedFile] = []
@@ -763,7 +837,9 @@ pub impl @platform.Platform for LocalPlatform with fn list_files(
       error => raise os_detail("readdir", dir, error)
     }
     for name in names {
-      if !filename_prefix.is_empty() && !name.has_prefix(filename_prefix) {
+      if name.contains(".moonfs-tmp-") {
+        ()
+      } else if !filename_prefix.is_empty() && !name.has_prefix(filename_prefix) {
         ()
       } else {
         let entry = join_path(dir, name)

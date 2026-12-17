@@ -512,3 +512,80 @@ async test "a move whose source cannot be deleted reports the failure and keeps 
   assert_true(target_there)
   assert_true(source_there)
 }
+
+///|
+async test "copy/move honor destination base_path and refuse forced Same across platforms" {
+  let root = @fs.tmpdir(prefix="moonfs-facade-copy") catch {
+    error => fail("tmpdir: " + error.to_string())
+  }
+  let _ = @fs.mkdir(root, recursive=true, allow_exist=true) catch {
+    error => fail("mkdir: " + error.to_string())
+  }
+  let platform_a = @local.LocalPlatform::new(@local.LocalConfig::{
+    platform: "local-a",
+    root_dir: root + "/a",
+    domain: "https://a.invalid",
+    base_path: "uploads",
+  })
+  let platform_b = @local.LocalPlatform::new(@local.LocalConfig::{
+    platform: "local-b",
+    root_dir: root + "/b",
+    domain: "https://b.invalid",
+    base_path: "uploads",
+  })
+  let recorder = @record.FileRecorder::new(@record.FileRecorderConfig::{
+    root_dir: root + "/records",
+  })
+  let service = @storage.Service::new([platform_a, platform_b], recorder)
+  let src_intent = @model.FileInfo::draft(
+    "local-a", "uploads", "source.txt", "txt",
+  )
+  let source = service.save(
+    src_intent,
+    @model.UploadSource::Bytes(@utf8.encode("copy bytes")),
+  ) catch {
+    error => fail("save raised " + describe(error))
+  }
+  let same_dest = @model.FileInfo::draft(
+    "local-a", "copied", "renamed.txt", "txt",
+  )
+  let copied = service.copy(source, same_dest, mode=@model.CopyMode::Same) catch {
+    error => fail("same copy raised " + describe(error))
+  }
+  assert_eq(copied.base_path, "copied")
+  assert_eq(copied.path, "copied/renamed.txt")
+  assert_eq(copied.url, "https://a.invalid/copied/renamed.txt")
+  assert_true(present_on_disk(root + "/a/copied/renamed.txt"))
+  let cross_dest = @model.FileInfo::draft(
+    "local-b", "cross", "renamed.txt", "txt",
+  )
+  let forced = try {
+    let _ = service.copy(source, cross_dest, mode=@model.CopyMode::Same)
+    "no-error"
+  } catch {
+    error => describe(error)
+  }
+  if !forced.has_prefix("InvalidInput") {
+    fail("forced cross-platform Same copy answered " + forced)
+  }
+  let crossed = service.copy(source, cross_dest) catch {
+    error => fail("cross copy raised " + describe(error))
+  }
+  assert_eq(crossed.platform, "local-b")
+  assert_eq(crossed.base_path, "cross")
+  assert_eq(crossed.path, "cross/renamed.txt")
+  assert_eq(crossed.url, "https://b.invalid/cross/renamed.txt")
+  assert_true(present_on_disk(root + "/b/cross/renamed.txt"))
+  let move_dest = @model.FileInfo::draft("local-a", "moved", "moved.txt", "txt")
+  let moved = service.move_file(source, move_dest, mode=@model.MoveMode::Same) catch {
+    error => fail("same move raised " + describe(error))
+  }
+  assert_eq(moved.base_path, "moved")
+  assert_eq(moved.path, "moved/moved.txt")
+  assert_eq(moved.url, "https://a.invalid/moved/moved.txt")
+  assert_true(present_on_disk(root + "/a/moved/moved.txt"))
+  assert_true(!present_on_disk(root + "/a/uploads/source.txt"))
+  let _ = @fs.rmdir(root, recursive=true) catch {
+    error => println("cleanup " + root + " raised " + error.to_string())
+  }
+}

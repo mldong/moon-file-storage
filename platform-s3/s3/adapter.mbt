@@ -81,9 +81,9 @@ fn map_error(error : @sdk.S3Error) -> @model.StorageError {
       @model.StorageError::Platform(code + ": " + details.message)
     }
     @sdk.S3Error::InvalidConfig(detail) =>
-      @model.StorageError::Platform("s3 config: " + detail)
+      @model.StorageError::InvalidInput("s3 config: " + detail)
     @sdk.S3Error::InvalidRequest(detail) =>
-      @model.StorageError::Platform("s3 request: " + detail)
+      @model.StorageError::InvalidInput("s3 request: " + detail)
     @sdk.S3Error::Signing(_) =>
       @model.StorageError::Platform("s3 signing failed")
     @sdk.S3Error::Transport(_) =>
@@ -342,7 +342,10 @@ async fn pump_body(
       None => done = true
       Some(data) =>
         writer.write(data) catch {
-          error => raise Platform("write destination: " + error.to_string())
+          error => {
+            body.close()
+            raise Platform("write destination: " + error.to_string())
+          }
         }
     }
   }

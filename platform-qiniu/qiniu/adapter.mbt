@@ -263,10 +263,12 @@ async fn pump_body(
       None => done = true
       Some(data) =>
         writer.write(data) catch {
-          err =>
+          err => {
+            body.close()
             raise @model.StorageError::Platform(
               "write destination: " + err.to_string(),
             )
+          }
         }
     }
   }

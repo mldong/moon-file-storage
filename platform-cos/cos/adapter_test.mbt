@@ -234,7 +234,7 @@ async test "适配 #5 没给域名拦在本地；给了域名才会走到传输�
 }
 
 ///|
-async test "适配 #6 空 key、缺会话号、别家域名的 URL 都拦在本地；越界分片号不做本地判据" {
+async test "适配 #6 空 key、缺会话号、别家域名的 URL 与越界分片号都拦在本地" {
   let platform = stub_platform(domain=Some(vhost()))
   let blank = keyed_info("")
   let exists_blocked = exists_text(platform, blank) catch {
@@ -254,8 +254,7 @@ async test "适配 #6 空 key、缺会话号、别家域名的 URL 都拦在本�
   assert_eq(
     no_session, "InvalidInput:multipart needs the upload_id returned by init_multipart",
   )
-  // 与 `platform-oss` 相反的一档：COS 的 `upload_part` **不在出门前**校验分片号，
-  // 越界照样发出去（服务端回 400）。所以分片号 0 走到桩、报的是传输那一档而不是 InvalidInput。
+  // 端口契约要求越界分片号在发请求前拒；与 platform-oss/platform-obs 同档 InvalidInput。
   let zero_part = part_text(
     platform,
     keyed_info("a/b.txt", upload_id=Some("U1")),
@@ -264,7 +263,9 @@ async test "适配 #6 空 key、缺会话号、别家域名的 URL 都拦在本�
     err => text_of(err)
   }
   println("分片号 0 读数=" + zero_part)
-  assert_eq(zero_part.has_prefix("Platform:cos network: "), true)
+  assert_eq(
+    zero_part, "InvalidInput:cos part_number must be within 1..10000, got 0",
+  )
   let wrong_host = get_text(platform, "https://other.example.com/a.txt") catch {
     err => text_of(err)
   }

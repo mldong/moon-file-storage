@@ -48,7 +48,9 @@ jobs:
       # 146（工作区还挂着 `../moon-obs` 那份 clone，含它自带的 49 条）→ 97（影子撤了，
       # 那 49 条回到它自己的仓里跑）→ 99（10-21 自定义域名那一轮，两条腿各 +1 条）。
       # 别再拿上一行加增量：这条线每次加包、每次给 SDK 补档、每次改工作区形状都要重跑一遍再改。
-      EXPECTED_TESTS: "118"
+      # 12-17 抬到 124：本机路径穿越/临时件过滤、分片并发 complete、同键 save 账本一致、
+      # 门面分片分页与跨平台 Same 拒绝、S3 适配器离线错误分档与 key 校验。
+      EXPECTED_TESTS: "124"
     steps:
       - uses: actions/checkout@v5
 
@@ -89,14 +91,16 @@ jobs:
           # "<打印几行 SKIP>|<门控它的那批 env>"。某条腿的门控 env 本轮真给到位，它就不进预算；
           # 少任何一个就按它自己打印的行数计。行数现读自该腿 report_skip 的实际打印。
           legs=$(cat <<'LEG'
-          verify/cos_contract|2|COS_AK COS_SK COS_BUCKET COS_REGION
+          verify/cos_contract|1|COS_AK COS_SK COS_BUCKET COS_REGION
+          verify/cos_contract|1|COS_AK COS_SK COS_BUCKET COS_REGION COS_DOMAIN
           verify/ftp_contract|2|FTP_HOST FTP_USER FTP_PASS
           verify/ftps_contract|2|FTPS_HOST FTPS_USER FTPS_PASS
           verify/oss_contract|1|OSS_AK OSS_SK OSS_BUCKET OSS_REGION
           verify/qiniu_contract|1|KODO_AK KODO_SK KODO_BUCKET
           verify/s3_contract|1|S3_LIVE_ENDPOINT S3_LIVE_BUCKET S3_LIVE_REGION S3_LIVE_AK S3_LIVE_SK
           verify/s3_contract|1|S3_ACL_ENDPOINT S3_ACL_AK S3_ACL_SK
-          verify/obs_contract|2|OBS_AK OBS_SK OBS_BUCKET OBS_REGION
+          verify/obs_contract|1|OBS_AK OBS_SK OBS_BUCKET OBS_REGION
+          verify/obs_contract|1|OBS_AK OBS_SK OBS_BUCKET OBS_REGION OBS_DOMAIN
           LEG
           )
           want_skips=0

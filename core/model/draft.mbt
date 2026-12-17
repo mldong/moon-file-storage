@@ -169,7 +169,11 @@ pub fn FileInfo::copy_destination(
     size: src.size,
     filename: draft.filename,
     original_filename: src.original_filename,
-    base_path: src.base_path,
+    base_path: if draft.base_path.is_empty() {
+      src.base_path
+    } else {
+      draft.base_path
+    },
     path: draft.path,
     ext: draft.ext,
     content_type: src.content_type,
@@ -191,6 +195,42 @@ pub fn FileInfo::copy_destination(
     upload_id: None,
     upload_status: None,
     create_time,
+  }
+}
+
+///|
+pub fn FileInfo::with_base_path(
+  self : FileInfo,
+  base_path : String,
+) -> FileInfo {
+  {
+    id: self.id,
+    url: self.url,
+    size: self.size,
+    filename: self.filename,
+    original_filename: self.original_filename,
+    base_path,
+    path: self.path,
+    ext: self.ext,
+    content_type: self.content_type,
+    platform: self.platform,
+    th_url: self.th_url,
+    th_filename: self.th_filename,
+    th_size: self.th_size,
+    th_content_type: self.th_content_type,
+    object_id: self.object_id,
+    object_type: self.object_type,
+    metadata: self.metadata,
+    user_metadata: self.user_metadata,
+    th_metadata: self.th_metadata,
+    th_user_metadata: self.th_user_metadata,
+    attr: self.attr,
+    file_acl: self.file_acl,
+    th_file_acl: self.th_file_acl,
+    hash_info: self.hash_info,
+    upload_id: self.upload_id,
+    upload_status: self.upload_status,
+    create_time: self.create_time,
   }
 }
 

@@ -89,6 +89,7 @@ pub fn FileInfo::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.
 pub fn FileInfo::not_equal(Self, Self) -> Bool
 pub fn FileInfo::stamped(Self, Stamp) -> Self
 pub fn FileInfo::to_json(Self) -> @json.Json
+pub fn FileInfo::with_base_path(Self, String) -> Self
 pub fn FileInfo::with_create_time(Self, Int64) -> Self
 pub fn FileInfo::with_platform(Self, String) -> Self
 pub fn FileInfo::with_upload_status(Self, String) -> Self

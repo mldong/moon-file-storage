@@ -10,17 +10,15 @@
 
 ///|
 /// `Check.uploadPart` / `completeMultipartUpload` / `abortMultipartUpload` /
-/// `listParts` 那四组前置检查在本模型里的对应形状：platform、base_path、path、
-/// filename 都是非可选串，"没传"就是空串；会话号与定位键仍是可选。
-/// 返回值是会话号，四个调用点都要用它。
+/// `listParts` 那四组前置检查在本模型里的对应形状：platform、path、filename
+/// 必须非空，会话号必须存在；base_path 允许为空（根目录下的对象也合法，
+/// 初始化后 path 已经是完整键）。返回值是会话号，四个调用点都要用它。
 fn check_session(
   info : @model.FileInfo,
   action : String,
 ) -> String raise @model.StorageError {
   let missing = if info.platform.is_empty() {
     "platform"
-  } else if info.base_path.is_empty() {
-    "base_path"
   } else if info.path.is_empty() {
     "path"
   } else if info.filename.is_empty() {
@@ -54,8 +52,15 @@ pub async fn Service::init_multipart(
   intent : @model.FileInfo,
 ) -> @model.FileInfo raise @model.StorageError {
   let platform = self.pick(intent.platform)
-  let started = platform.init_multipart(intent)
-  let staged = started.with_upload_status(@model.upload_status_initiate)
+  if !platform.capabilities().metadata && intent.user_metadata.length() > 0 {
+    raise NotSupported(platform.name() + " cannot store user metadata")
+  }
+  let named = intent.with_platform(platform.name())
+  let stamped = named.with_create_time(@date.now_millis())
+  let started = platform.init_multipart(stamped)
+  let staged = started
+    .with_platform(platform.name())
+    .with_upload_status(@model.upload_status_initiate)
   let recorded = self.recorder.save(staged)
   if !recorded {
     let head = "multipart init: no record was kept for " + staged.url
@@ -105,7 +110,29 @@ pub async fn Service::complete_multipart(
   let platform = self.pick(info.platform)
   let staged = info.with_upload_status(@model.upload_status_complete)
   let given = match parts {
-    None => self.list_parts(staged, 0).parts
+    None => {
+      let collected : Array[@model.FilePartInfo] = []
+      let mut marker : Int32 = 0
+      for ;; {
+        let page = self.list_parts(staged, marker)
+        for part in page.parts {
+          collected.push(part)
+        }
+        if !page.is_truncated {
+          break
+        }
+        match page.next_part_number_marker {
+          Some(next) =>
+            if next <= marker {
+              raise Platform("list_parts pagination did not advance")
+            } else {
+              marker = next
+            }
+          None => break
+        }
+      }
+      collected
+    }
     Some(list) => list
   }
   let done = platform
@@ -137,18 +164,32 @@ fn destination_draft(
   src : @model.FileInfo,
   dest : @model.FileInfo,
 ) -> @model.FileInfo raise @model.StorageError {
+  if dest.filename.is_empty() {
+    raise InvalidInput("copy destination needs a filename")
+  }
   // 参考件的 pretreatment 里 path 与 basePath 都从源文件起步，调用方只改写想改的
-  // 那几格；这里留空就当"沿用源的"，否则 draft 的空串会被当成另一个位置。
+  // 那几格；这里留空就当"沿用源的"，非空则必须真正落到目标平台与目标前缀上。
+  let base_path = if dest.base_path.is_empty() {
+    src.base_path
+  } else {
+    dest.base_path
+  }
   let platform = if dest.platform.is_empty() {
     src.platform
   } else {
     dest.platform
   }
-  let path = if dest.path.is_empty() { src.path } else { dest.path }
-  if src.path + src.filename == path + dest.filename {
+  let src_key = if src.path.is_empty() {
+    @model.object_key(src.base_path, src.filename)
+  } else {
+    src.path
+  }
+  let dest_key = @model.object_key(base_path, dest.filename)
+  if src_key == dest_key {
     raise InvalidInput("source and destination are the same path")
   }
-  let draft = dest.with_platform(platform)
+  let path = if dest.path.is_empty() { dest_key } else { dest.path }
+  let draft = dest.with_base_path(base_path).with_platform(platform)
   let placed = draft.stamped(@model.Stamp::{
     platform: None,
     path: Some(path),
@@ -173,6 +214,11 @@ fn copy_uses_same(
 ) -> Bool raise @model.StorageError {
   match mode {
     @model.CopyMode::Same => {
+      if !same_platform {
+        raise InvalidInput(
+          "same-platform copy needs source and destination on the same platform",
+        )
+      }
       if !supported {
         raise NotSupported("this storage has no same-platform copy")
       }
@@ -191,6 +237,11 @@ fn move_uses_same(
 ) -> Bool raise @model.StorageError {
   match mode {
     @model.MoveMode::Same => {
+      if !same_platform {
+        raise InvalidInput(
+          "same-platform move needs source and destination on the same platform",
+        )
+      }
       if !supported {
         raise NotSupported("this storage has no same-platform move")
       }
@@ -278,10 +329,9 @@ pub async fn Service::copy(
   let supported = source.capabilities().same_copy
   if copy_uses_same(mode, same_platform, supported) {
     let copied = source.same_copy(src, draft)
-    let recorded = self.recorder.save(copied)
+    let recorded = self.record_or_update(copied)
     if !recorded {
-      let head = "recorder kept no row for the copy at " + copied.url
-      println(head + "; the object is there but unreadable by url")
+      println("recorder updated the existing row for the copy at " + copied.url)
     }
     copied
   } else {
@@ -310,10 +360,9 @@ pub async fn Service::move_file(
   let supported = source.capabilities().same_move
   let moved = if move_uses_same(mode, same_platform, supported) {
     let moved = source.same_move(src, draft)
-    let recorded = self.recorder.save(moved)
+    let recorded = self.record_or_update(moved)
     if !recorded {
-      let head = "recorder kept no row for the move at " + moved.url
-      println(head + "; the object is there but unreadable by url")
+      println("recorder updated the existing row for the move at " + moved.url)
     }
     moved
   } else {

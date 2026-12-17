@@ -643,7 +643,7 @@ pub impl @platform.Platform for ObsPlatform with fn abort_multipart(
 /// 有效期的界在 SDK 的 `presign_v4` 一处把关：**1..604800 秒**，越界就地 `BadParam`
 /// →`InvalidInput`（永久密钥七天）。这一格与 `platform-cos` 不同——COS 没有文档数字、
 /// 只拒"窗口不成立"，OBS/AWS 这一族有明确上界，这里如实把它报出去而不是自创一个顶。
-/// 默认签的是虚主机 `Host`（`X-Amz-SignedHeaders=host`），所以 domain 必须是同一个
+/// 预签名串用的 `Host` 来自 SDK 配置（`X-Amz-SignedHeaders=host`，虚主机或自定义域名），所以 domain 必须是同一个
 /// 虚主机前缀（见 config 注释）。
 pub impl @platform.Platform for ObsPlatform with fn presigned_url(
   self,

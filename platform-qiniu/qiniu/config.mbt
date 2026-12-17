@@ -7,7 +7,7 @@
 pub(all) struct QiniuPlatformConfig {
   /// 记录里的平台名（参照件用的是 `qiniu`）
   platform : String
-  /// 只作读数与自证用；请求侧的桶在 `client` 里，两处不一致会当场报红
+  /// 记录用桶名；由 `QiniuPlatformConfig::new` 从 `client.bucket()` 同步，请求侧只用 client 的桶
   bucket : String
   /// 拼 `FileInfo.url` 与私有下载 URL 的域名。**不给就没有 URL**：
   /// 七牛的回包里没有可公开打开的链接，编一条出来等于在记录里放一条打不开的地址

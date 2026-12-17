@@ -16,14 +16,14 @@
 ///    信任根默认系统根，私有 CA 走 `trust_pem_file`。明文档两个参数都不消费，
 ///    行为与未加 FTPS 之前逐字节相同。
 pub struct FtpPlatform {
-  config : FtpPlatformConfig
+  priv config : FtpPlatformConfig
   /// Serializes whole port calls over the single control connection. The client
   /// locks individual commands itself, but a multi-command adapter operation
   /// (save's ensure-dir/upload/read-back, download's transfer/close) must not
   /// interleave with another operation's commands or its `226` wrap-up read.
   priv gate : @async.Mutex
-  mut session : @ftplib.FTPClient?
-  mut shut : Bool
+  priv mut session : @ftplib.FTPClient?
+  priv mut shut : Bool
 }
 
 ///|

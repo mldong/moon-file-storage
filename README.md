@@ -15,6 +15,8 @@ x-file-storage 的 MoonBit 等价物：一个存储端口、一份平台契约�
 | `mldong/moon-file-storage-qiniu` | 七牛 Kodo 的后端适配 |
 | `mldong/moon-file-storage-ftp` | FTP 后端适配（长连接自拨、`..` 与 CR/LF 在拨号前拒）；FTPS 走显式 `AUTH TLS`（`tls` 开关＋`trust_pem_file`） |
 | `mldong/moon-file-storage-oss` | 阿里云 OSS 的后端适配（原生 V4 签名与虚主机寻址；canned ACL 那一族报 false） |
+| `mldong/moon-file-storage-cos` | 腾讯云 COS 的后端适配（`q-sign-*` 签名、虚主机寻址、原生 ACL） |
+| `mldong/moon-file-storage-obs` | 华为云 OBS 的后端适配（V4 签名、虚主机寻址、原生 ACL） |
 | `mldong/moon-file-storage-recorder-file` | 把上传记录落成本机 JSON Lines |
 | `mldong/moon-file-storage-verify` | 那份平台契约正文，新平台照着写一条腿 |
 | [`mldong/moon-s3`](https://github.com/mldong/moon-s3) | S3 客户端与 Signature V4 签名（独立仓） |
@@ -52,7 +54,7 @@ x-file-storage 的 MoonBit 等价物：一个存储端口、一份平台契约�
 3. FTP 这行记的是接入完成（2026-11-01）：载体库 0.2.3 曾把连接的本机地址当成对端地址存
    （[PaiGack/moonbit_ftp#1](https://github.com/PaiGack/moonbit_ftp/issues/1)），非自环服务端上数据通道
    拨回客户机自己，当时靠适配层硬钉 `disable_epsv` + `trust_pasv_ip` 借来可用性；上游 0.2.5 修复后
-   开关已摘、适配层全走默认档，同一份契约正文在真服务端复跑绿。三个 ✗ 是 FTP 的协议射程——
+   开关已摘、适配层全走默认档，同一份契约正文在真服务端复跑绿。五个 ✗ 是 FTP 的协议射程——
    参照实现同样只给 `sameMove`。
 4. OSS 那一格两档都真跑过：免凭据 GET 回 200，按签好的 PUT 直传也回 200 并读得回尺寸——
    不像 Kodo 那行只有 GET 是真的。
@@ -109,15 +111,13 @@ OSS 这条腿的 live 档住在 [`moon-oss`](https://github.com/mldong/moon-oss)
 CI 每轮真打真桶），本仓 `verify/oss_contract` 那份是同一篇正文换载体——CI 不带凭据时它响亮 SKIP，
 带齐时（给进程注入 `OSS_AK`/`OSS_SK`/`OSS_BUCKET`/`OSS_REGION` 四个 env）走完整篇并当场拒掉
 "无令牌／改签名／改有效期"三发 403。
+S3 的 canned ACL 档另读 `S3_ACL_*` 三个变量，CI 不带凭据 ⇒ 同样响亮跳过。
 COS 这条腿同形：live 档住在 [`moon-cos`](https://github.com/mldong/moon-cos) 仓（一组 `COS_*` env，
-CI 每轮真打真桶），本仓 `verify/cos_contract` 是同一篇正文换载体；`COS_DOMAIN` **故意不是 secret**——
-自定义域名备案后 80 端口能路由进桶，但证书名还盖不住那个域名，而原生签名默认绑 `Host`，
-所以腿用虚主机派生的域名，env 里给了也只响亮记一笔长度。
-读 `S3_ACL_*` 三个变量，CI 不带凭据 ⇒ 也是响亮跳过。
+CI 每轮真打真桶），本仓 `verify/cos_contract` 是同一篇正文换载体；主契约用虚主机派生域名，
+`COS_DOMAIN` 可选：给了就额外跑自定义域名 + http 预签名寻址档，不给则那一条单独打 `SKIP IS NOT A PASS`。
 OBS 这条腿同形：live 档住在 [`moon-obs`](https://github.com/mldong/moon-obs) 仓（一组 `OBS_*` env，
-CI 每轮真打真桶），本仓 `verify/obs_contract` 是同一篇正文换载体；`OBS_DOMAIN` 与 `COS_DOMAIN`
-同一待遇（给了也只响亮记一笔长度，理由见表边脚注 ⑨）。本仓这条 CI 不带凭据，所以第十条腿在这里
-只有"响亮 SKIP"那一档——真端点证据由 `moon-obs` 自己那轮 CI 与带凭据的本机跑提供。
+CI 每轮真打真桶），本仓 `verify/obs_contract` 是同一篇正文换载体；`OBS_DOMAIN` 同样用于自定义域名 + http 寻址档，
+未给时该档单独 SKIP。本仓这条 CI 不带凭据，所以两条腿在这里只剩"响亮 SKIP"——真端点证据由各自仓 CI 与带凭据的本机跑提供。
 
 ## 最小用法
 
@@ -293,7 +293,7 @@ env 本轮到不到位"逐条累加，多一行少一行都红。SKIP 不是绿�
 |---|---|---|
 | `verify/local_contract` | 本机磁盘那条腿跑完整份契约正文 | 无 |
 | `verify/refuse_contract` | 能力位全 false 时每一族都在动手前拒 | 无 |
-| `verify/facade` | 门面 20 个入口的编排行为 | 无 |
+| `verify/facade` | 门面编排的失败档与复制/移动目标前缀行为 | 无 |
 | `verify/s3_contract` | S3 与 S3 兼容端点 | `S3_LIVE_ENDPOINT` `S3_LIVE_BUCKET` `S3_LIVE_REGION` `S3_LIVE_AK` `S3_LIVE_SK`；canned ACL 那一档另读 `S3_ACL_ENDPOINT` `S3_ACL_AK` `S3_ACL_SK` |
 | `verify/qiniu_contract` | 七牛 Kodo 原生协议 | `KODO_AK` `KODO_SK` `KODO_BUCKET`（可选 `KODO_DOMAIN`） |
 | `verify/ftp_contract` | FTP（任一 vsftpd 实例） | `FTP_HOST` `FTP_USER` `FTP_PASS`（可选 `FTP_PORT` `FTP_DOMAIN`） |
@@ -302,9 +302,10 @@ env 本轮到不到位"逐条累加，多一行少一行都红。SKIP 不是绿�
 | `verify/cos_contract` | 腾讯 COS | `COS_AK` `COS_SK` `COS_BUCKET` `COS_REGION`（可选 `COS_DOMAIN`） |
 | `verify/obs_contract` | 华为 OBS | `OBS_AK` `OBS_SK` `OBS_BUCKET` `OBS_REGION`（可选 `OBS_DOMAIN`） |
 
-`*_DOMAIN` 两家的 `COS_DOMAIN`／`OBS_DOMAIN` **给了也不生效**，只响亮记一笔长度：自定义域名那两条
-各有实测限制，原因写在表边脚注⑥⑨。本轮前缀另给一个 `<家>_RUN_TAG`（不给就用该腿的兜底值——
-`verify/s3_contract` 那腿取毫秒时刻），多轮并跑或复用同一只桶时靠它互不干扰。
+可选域名项按各腿实际读取的名字给：`KODO_DOMAIN`／`FTP_DOMAIN`／`FTPS_DOMAIN` 会改写该腿使用的域名；
+`COS_DOMAIN`／`OBS_DOMAIN` 用来跑自定义域名 + http 寻址档（未给时该档单独 SKIP）；`OSS_DOMAIN` 只做提示、不改寻址。
+本轮前缀标签：S3 用 `MOONFS_RUN_TAG`，其余各腿用 `<家>_RUN_TAG`（如 `KODO_RUN_TAG`／`COS_RUN_TAG`／`OBS_RUN_TAG`／`OSS_RUN_TAG`／`FTP_RUN_TAG`／`FTPS_RUN_TAG`），
+不给就用该腿兜底值；多轮并跑或复用同一只桶时靠它互不干扰。
 OSS／COS／OBS 三家的真端点读数由各自仓的 CI 每轮提供，本仓这条 CI 刻意不带凭据。
 
 **真端点从哪来**：本仓不给起服务端的脚本——被动端口段与 TLS 证书是服务端侧的事，脚本替你决定不了。

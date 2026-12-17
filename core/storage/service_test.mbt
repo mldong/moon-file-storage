@@ -12,6 +12,9 @@ struct StubPlatform {
   deletes : @ref.Ref[Int32]
   reads : @ref.Ref[Int32]
   caps : @model.Capabilities
+  part_pages : Array[@model.PartPage]
+  part_calls : @ref.Ref[Int32]
+  completed : @ref.Ref[Array[@model.FilePartInfo]]
 }
 
 ///|
@@ -26,6 +29,9 @@ fn stub_platform(
     writes: @ref.Ref(0),
     deletes: @ref.Ref(0),
     reads: @ref.Ref(0),
+    part_pages: [],
+    part_calls: @ref.Ref(0),
+    completed: @ref.Ref([]),
     caps: @model.Capabilities::{
       multipart_upload: true,
       list_files: true,
@@ -140,7 +146,7 @@ pub impl @platform.Platform for StubPlatform with fn init_multipart(
   }
   self.writes.val = self.writes.val + 1
   info.stamped(@model.Stamp::{
-    platform: Some(self.platform),
+    platform: None,
     path: Some("uploads/stub.txt"),
     url: Some("stub://" + self.platform + "/uploads/stub.txt"),
     size: None,
@@ -183,10 +189,16 @@ pub impl @platform.Platform for StubPlatform with fn list_parts(
   if self.declines {
     raise NotSupported("stub has no multipart")
   }
-  @model.PartPage::{
-    parts: [],
-    is_truncated: false,
-    next_part_number_marker: None,
+  let index = self.part_calls.val
+  self.part_calls.val = index + 1
+  if index < self.part_pages.length() {
+    self.part_pages[index]
+  } else {
+    @model.PartPage::{
+      parts: [],
+      is_truncated: false,
+      next_part_number_marker: None,
+    }
   }
 }
 
@@ -199,6 +211,7 @@ pub impl @platform.Platform for StubPlatform with fn complete_multipart(
   if self.declines {
     raise NotSupported("stub has no multipart")
   }
+  self.completed.val = _parts
   info
 }
 
@@ -287,6 +300,7 @@ struct StubRecorder {
   duplicate : Bool
   broken : Bool
   saves : @ref.Ref[Int32]
+  updates : @ref.Ref[Int32]
   deletes : @ref.Ref[Int32]
   rows : @ref.Ref[Array[@model.FileInfo]]
   part_deletes : @ref.Ref[Array[(String, String)]]
@@ -298,6 +312,7 @@ fn stub_recorder(duplicate : Bool, broken : Bool) -> StubRecorder {
     duplicate,
     broken,
     saves: @ref.Ref(0),
+    updates: @ref.Ref(0),
     deletes: @ref.Ref(0),
     rows: @ref.Ref([]),
     part_deletes: @ref.Ref([]),
@@ -326,6 +341,7 @@ pub impl @recorder.Recorder for StubRecorder with fn update(
   self,
   info : @model.FileInfo,
 ) -> Unit raise @model.StorageError {
+  self.updates.val = self.updates.val + 1
   let rows = self.rows.val
   let total = rows.length()
   for index in 0..<total {
@@ -494,7 +510,7 @@ async test "a recorder failure keeps the object and does not roll it back" {
 }
 
 ///|
-async test "a duplicate record keeps the object and the save still returns" {
+async test "a duplicate record updates the existing row and the save still returns" {
   let platform = stub_platform("primary", false, true)
   let recorder = stub_recorder(true, false)
   let service = @storage.Service::new([platform], recorder)
@@ -502,6 +518,7 @@ async test "a duplicate record keeps the object and the save still returns" {
   assert_eq(saved.url, "stub://primary/uploads/stub.txt")
   assert_eq(platform.deletes.val, 0)
   assert_eq(recorder.saves.val, 1)
+  assert_eq(recorder.updates.val, 1)
 }
 
 ///|
@@ -672,12 +689,14 @@ async test "init_multipart leaves an INITIATE row the later steps can find" {
   let platform = stub_platform("primary", false, true)
   let recorder = stub_recorder(false, false)
   let service = @storage.Service::new([platform], recorder)
-  let intent = @model.FileInfo::draft("primary", "uploads", "stub.txt", "txt")
+  let intent = @model.FileInfo::draft("", "uploads", "stub.txt", "txt")
   let staged = service.init_multipart(intent) catch {
     error => fail("init_multipart raised " + error_name(error))
   }
   assert_eq(staged.upload_status, Some(@model.upload_status_initiate))
   assert_eq(staged.upload_id, Some("stub-upload"))
+  assert_eq(staged.platform, "primary")
+  assert_true(staged.create_time > 0L)
   assert_eq(recorder.saves.val, 1)
 }
 
@@ -727,4 +746,42 @@ async test "multipart part cleanup is scoped to the platform" {
   assert_eq(scopes.length(), 2)
   assert_eq(scopes[0], ("alpha", "stub-upload"))
   assert_eq(scopes[1], ("beta", "stub-upload"))
+}
+
+///|
+async test "complete_multipart(None) collects all list_parts pages" {
+  let platform = stub_platform("primary", false, true)
+  let recorder = stub_recorder(false, false)
+  let service = @storage.Service::new([platform], recorder)
+  let make_part = fn(number : Int32) -> @model.FilePartInfo {
+    @model.FilePartInfo::{
+      platform: "primary",
+      upload_id: "stub-upload",
+      part_number: number,
+      size: 1L,
+      etag: "e" + number.to_string(),
+    }
+  }
+  platform.part_pages.push(@model.PartPage::{
+    parts: [make_part(1), make_part(2)],
+    is_truncated: true,
+    next_part_number_marker: Some(2),
+  })
+  platform.part_pages.push(@model.PartPage::{
+    parts: [make_part(3), make_part(4)],
+    is_truncated: false,
+    next_part_number_marker: None,
+  })
+  let staged = service.init_multipart(
+    @model.FileInfo::draft("primary", "uploads", "stub.txt", "txt"),
+  ) catch {
+    error => fail("init_multipart raised " + error_name(error))
+  }
+  let _ = service.complete_multipart(staged, None) catch {
+    error => fail("complete_multipart raised " + error_name(error))
+  }
+  assert_eq(platform.part_calls.val, 2)
+  assert_eq(platform.completed.val.length(), 4)
+  assert_eq(platform.completed.val[0].part_number, 1)
+  assert_eq(platform.completed.val[3].part_number, 4)
 }

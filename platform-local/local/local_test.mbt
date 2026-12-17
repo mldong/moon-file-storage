@@ -326,3 +326,92 @@ test "local capabilities report what it cannot do" {
   assert_true(caps.same_copy)
   assert_true(caps.same_move)
 }
+
+///|
+async test "local rejects traversal and empty keys before touching disk" {
+  let root = fresh_root("traversal")
+  let platform = platform_for(root)
+  let bad_saves : Array[(String, String)] = [
+    ("uploads", "../escape.txt"),
+    ("uploads", "..\\escape.txt"),
+    ("uploads/..", "escape.txt"),
+    ("..", "escape.txt"),
+  ]
+  for pair in bad_saves {
+    let outcome = try {
+      let _ = platform.save(
+        draft(pair.0, pair.1, "txt"),
+        @model.UploadSource::Bytes(payload()),
+      )
+      "no-error"
+    } catch {
+      error => error_name(error)
+    }
+    assert_eq(outcome, "InvalidInput")
+  }
+  let bad_list = try {
+    let _ = platform.list_files("../outside", "", None)
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(bad_list, "InvalidInput")
+  let bad_escape_list = try {
+    let _ = platform.list_files("a/../../b", "", None)
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(bad_escape_list, "InvalidInput")
+  let bad_url = try {
+    let _ = platform.get_file("https://files.invalid/../escape.txt")
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(bad_url, "InvalidInput")
+  let root_url = try {
+    let _ = platform.get_file("https://files.invalid/")
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(root_url, "InvalidInput")
+  let empty = @model.FileInfo::draft("local-1", "", "", "txt")
+  let bad_exists = try {
+    let _ = platform.exists(empty)
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(bad_exists, "InvalidInput")
+  let bad_delete = try {
+    let _ = platform.delete(empty)
+    "no-error"
+  } catch {
+    error => error_name(error)
+  }
+  assert_eq(bad_delete, "InvalidInput")
+  // staging temp files are hidden from list_files
+  let _ = @fs.mkdir(root + "/uploads", recursive=true, allow_exist=true) catch {
+    _ => ()
+  }
+  let _ = @fs.write_file(
+    root + "/uploads/note.txt.moonfs-tmp-x",
+    @utf8.encode("staging"),
+  ) catch {
+    _ => ()
+  }
+  let listed = platform.list_files("", "", None) catch {
+    error => fail("list root raised " + error_name(error))
+  }
+  let mut saw_tmp = false
+  for file in listed.files {
+    if file.name.contains(".moonfs-tmp-") {
+      saw_tmp = true
+    }
+  }
+  assert_false(saw_tmp)
+  platform.close()
+  remove_root(root)
+}

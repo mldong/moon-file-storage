@@ -15,11 +15,9 @@ pub(all) struct CosPlatformConfig {
   bucket : String
   /// 拼 `FileInfo.url`、`get_file` 反解 key 的域名。**不给就响亮拒绝**：私有桶的
   /// 虚主机地址不是"能打开的链接"，编一条出来等于往记录里放一条打不开的地址。
-  /// 它必须是 SDK 那个虚主机前缀（`https://<桶>.cos.<region>.myqcloud.com`）。自定义域名这一位
-  /// 现在还不能顶：备案之后 80 端口能路由进桶（签该 `Host` 的 GET 实测回 200），但 443 的证书名
-  /// 盖不住那个域名（SAN 是 `*.cos.<region>.myqcloud.com`），而本 SDK 只拼 `https://`；
-  /// 预签名串又默认绑 `Host`（只有 `sign_host=false` 那条能跨域名用，尚未端上公开面）。
-  /// 证书绑好之后要不要放开这一位，是一个要动 SDK 公开面的独立改动。
+  /// 可以是 SDK 派生的虚主机前缀（`https://<桶>.cos.<region>.myqcloud.com`），也可以是
+  /// 桶侧已绑定的自定义域名（配 SDK `Config::with_domain`，寻址档实测用 http 预签名）；
+  /// 预签名串用的 `Host` 来自 SDK 配置，两者保持一致即可。
   domain : String?
   client : @sdk.Client
 }

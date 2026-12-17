@@ -217,10 +217,10 @@ async test "ftp platform walks the shared contract against the one-shot vsftpd c
 }
 
 ///|
-/// 跨实现验证那一份的落点：契约正文删干净之后，这里另外写一条自命名对象，
-/// 让 **python `ftplib`** 用另一个实现把它取回来比对字节（正文与适配层同源自证不了这件事）。
-/// 传完由这条测试之外的清理步骤删掉，最后把整个卷清干净。
-async test "the bytes this adapter writes are readable by another ftp implementation" {
+/// 跨实现验证留的交接件：契约正文删干净之后，这里另写一条自命名对象并把键打印出来，
+/// 供外部 **python `ftplib`** 取回比对；本测试自身不运行 python，只负责落件与报路径。
+/// 清理由这条测试之外的步骤完成。
+async test "writes an ftp xcheck fixture for an external ftplib reader" {
   match live_env() {
     None => report_skip()
     Some(environment) => {

@@ -480,9 +480,12 @@ pub impl @platform.Platform for CosPlatform with fn upload_part(
 ) -> @model.FilePartInfo raise @model.StorageError {
   let upload_id = require_upload_id(info)
   let key = require_key(info.path)
+  if part_number < 1 || part_number > 10000 {
+    raise @model.StorageError::InvalidInput(
+      "cos part_number must be within 1..10000, got " + part_number.to_string(),
+    )
+  }
   let data = read_source(source)
-  // 分片号不做本地判据：COS 的 `upload_part` 直接把 `partNumber` 拼进查询发出，
-  // 越界由服务端回（与 `platform-oss` 那条"SDK 出门前就 BadParam"不同），这里不重做判据。
   // 返回的 ETag 带引号原样保留——完成件要按同一串交回去，剥了引号就得再拼回去。
   let etag = self.config.client.upload_part(
     self.config.bucket,
@@ -614,7 +617,7 @@ pub impl @platform.Platform for CosPlatform with fn abort_multipart(
 /// 发出去就是签名不符，而契约那档只验"这条 URL 能免凭据 PUT 上去"。
 /// 有效期的界不在这里判：COS 的窗口自述在 `q-sign-time` 的 `start;end` 里，签名那层只
 /// 拒"窗口不成立"（结束不晚于起始），越界就地 `BadParam`；上限没有文档数字，本端口不
-/// 自创一个顶。默认签的是虚主机 `Host`，所以 domain 必须是同一个虚主机前缀（见 config 注释）。
+/// 自创一个顶。预签名串用的 `Host` 来自 SDK 配置（虚主机或自定义域名，见 config 注释）。
 pub impl @platform.Platform for CosPlatform with fn presigned_url(
   self,
   info : @model.FileInfo,

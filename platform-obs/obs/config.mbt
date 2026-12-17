@@ -14,14 +14,10 @@ pub(all) struct ObsPlatformConfig {
   bucket : String
   /// 拼 `FileInfo.url`、`get_file` 反解 key 的域名。**不给就响亮拒绝**：私有桶的
   /// 虚主机地址不是"能打开的链接"，编一条出来等于往记录里放一条打不开的地址。
-  /// 它必须是 SDK 那个虚主机前缀（`https://<桶>.obs.<区域>.myhuaweicloud.com`）——
+  /// 可以是 SDK 派生的虚主机前缀（`https://<桶>.obs.<区域>.myhuaweicloud.com`），也可以是
+  /// 桶侧已绑定的自定义域名（配 `Config::with_domain`，寻址档实测用 http 预签名）。
   /// 原生 V4 签名把 `Host` 算进签名头（`X-Amz-SignedHeaders=host`），预签名串与这个
   /// 域名不一致时，契约腿"预签名 URL 以 domain 开头"那一档会红。
-  ///
-  /// 自定义域名这一位现在还不能顶，姿势照 `platform-cos` 对 `DOMAIN` 的处理（响亮忽略，
-  /// 不默默拿它派生公开 URL）：测试桶上 DNS 已解析、http 能路由进桶（403 是 ACL 的答案），
-  /// 但 443 的证书**没绑**那个域名（https 撞 TLS 名称不匹配），而本 SDK 只拼 `https://`。
-  /// 证书绑好之后要不要放开这一位，是一个要动 SDK 公开面的独立改动。
   ///
   /// 一条与 S3 兼容面不同的事实留在这里作数：**原生面允许匿名请求**（裸读回 403
   /// `AccessDenied`，是 ACL 的答案），兼容面才是 `400 NotSupportAnonymous`——所以

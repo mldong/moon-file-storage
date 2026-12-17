@@ -365,3 +365,129 @@ async test "STRESS 同键并发 delete 与 save：对象与账本始终成对" {
   assert_eq(errors, [])
   assert_eq(mismatches, [])
 }
+
+///|
+async test "STRESS 同一分片会话 4 路并发 complete：零错误且结果一致" {
+  let root = stress_root()
+  let domain = "https://local.stress.invalid"
+  let platform = @local.LocalPlatform::new(@local.LocalConfig::{
+    platform: "local-1",
+    root_dir: root,
+    domain,
+    base_path: "uploads",
+  })
+  let recorder = @record.FileRecorder::new(@record.FileRecorderConfig::{
+    root_dir: root + "/records",
+  })
+  let service = @storage.Service::new([platform], recorder)
+  let staged = service.init_multipart(
+    @model.FileInfo::draft("local-1", "uploads", "stress-complete.bin", "bin"),
+  ) catch {
+    error => fail("init_multipart: " + stress_error(error))
+  }
+  let first = service.upload_part(
+    staged,
+    1,
+    @model.UploadSource::Bytes(@utf8.encode("hello ")),
+  ) catch {
+    error => fail("upload part 1: " + stress_error(error))
+  }
+  let second = service.upload_part(
+    staged,
+    2,
+    @model.UploadSource::Bytes(@utf8.encode("world")),
+  ) catch {
+    error => fail("upload part 2: " + stress_error(error))
+  }
+  let results : Array[@model.FileInfo] = []
+  let errors : Array[String] = []
+  @async.with_task_group() <| group => {
+    for _ in 0..<4 {
+      group.spawn_bg() <| () => {
+        try {
+          let done = service.complete_multipart(staged, Some([first, second]))
+          results.push(done)
+        } catch {
+          error => errors.push(stress_error(error))
+        }
+      }
+    }
+  }
+  let data = @fs.read_file(root + "/uploads/stress-complete.bin") catch {
+    error => fail("read merged: " + error.to_string())
+  }
+  let parts_left = recorder.part_rows() catch {
+    error => fail("part_rows: " + stress_error(error))
+  }
+  let _ = @fs.rmdir(root, recursive=true) catch { _ => () }
+  assert_eq(errors, [])
+  assert_eq(results.length(), 4)
+  for info in results {
+    assert_eq(info.size, Some(11L))
+    assert_eq(info.path, "uploads/stress-complete.bin")
+  }
+  assert_eq(@utf8.decode_lossy(data.binary()), "hello world")
+  assert_eq(parts_left.length(), 0)
+}
+
+///|
+async test "STRESS 同键并发 service.save：账本大小始终跟盘面一致" {
+  let root = stress_root()
+  let domain = "https://local.stress.invalid"
+  let platform = @local.LocalPlatform::new(@local.LocalConfig::{
+    platform: "local-1",
+    root_dir: root,
+    domain,
+    base_path: "uploads",
+  })
+  let recorder = @record.FileRecorder::new(@record.FileRecorderConfig::{
+    root_dir: root + "/records",
+  })
+  let service = @storage.Service::new([platform], recorder)
+  let body_a = @utf8.encode("a")
+  let big = StringBuilder()
+  for _ in 0..<999 {
+    big.write_string("b")
+  }
+  let body_b = @utf8.encode(big.to_string())
+  let mismatches : Array[String] = []
+  let errors : Array[String] = []
+  for round in 0..<40 {
+    let name = "same-ledger-" + round.to_string() + ".txt"
+    let intent = @model.FileInfo::draft("local-1", "uploads", name, "txt")
+    let saved : Array[@model.FileInfo] = []
+    @async.with_task_group() <| group => {
+      group.spawn_bg() <| () => {
+        saved.push(service.save(intent, @model.UploadSource::Bytes(body_a))) catch {
+          error => errors.push("a " + stress_error(error))
+        }
+      }
+      group.spawn_bg() <| () => {
+        saved.push(service.save(intent, @model.UploadSource::Bytes(body_b))) catch {
+          error => errors.push("b " + stress_error(error))
+        }
+      }
+    }
+    if saved.length() == 2 {
+      let row = recorder.get_by_url(saved[0].url) catch {
+        error => fail("get_by_url: " + stress_error(error))
+      }
+      let data = @fs.read_file(root + "/uploads/" + name) catch {
+        error => fail("read " + name + ": " + error.to_string())
+      }
+      let disk_size = data.binary().length().to_int64()
+      match row {
+        Some(record) =>
+          if record.size != Some(disk_size) {
+            mismatches.push("size " + name)
+          }
+        None => mismatches.push("missing " + name)
+      }
+    } else {
+      mismatches.push("results " + saved.length().to_string())
+    }
+  }
+  let _ = @fs.rmdir(root, recursive=true) catch { _ => () }
+  assert_eq(errors, [])
+  assert_eq(mismatches, [])
+}
