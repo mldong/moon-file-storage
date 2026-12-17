@@ -139,6 +139,13 @@ pub impl @platform.Platform for LocalPlatform with fn capabilities(_self) -> @mo
 }
 
 ///|
+async fn drop_staging_file(path : String) -> Unit {
+  let _ = @fs.remove(path) catch { _ => () }
+}
+
+///|
+/// 写到同目录的临时文件再原子 rename：并发保存同一个键时，读侧只会看到完整的旧对象
+/// 或完整的新对象，不会在 open/truncate/write 的中间态读到撕裂内容。
 async fn write_source(
   path : String,
   source : @model.UploadSource,
@@ -147,39 +154,46 @@ async fn write_source(
   @fs.mkdir(parent, recursive=true, allow_exist=true) catch {
     error => raise os_detail("mkdir", parent, error)
   }
+  let tmp = path + ".tmp-" + new_upload_id()
   match source {
-    @model.UploadSource::Bytes(data) => {
-      @fs.write_file(path, data) catch {
-        error => raise os_detail("write", path, error)
+    @model.UploadSource::Bytes(data) =>
+      @fs.write_file(tmp, data) catch {
+        error => raise os_detail("write", tmp, error)
       }
-      data.length().to_int64()
-    }
     @model.UploadSource::Path(from) => {
       let data = @fs.read_file(from) catch {
         error => raise os_detail("read source", from, error)
       }
-      @fs.write_file(path, data) catch {
-        error => raise os_detail("write", path, error)
-      }
-      @fs.file_size(path) catch {
-        error => raise os_detail("stat", path, error)
+      @fs.write_file(tmp, data) catch {
+        error => raise os_detail("write", tmp, error)
       }
     }
     @model.UploadSource::Stream(reader, _length) => {
-      let file = @fs.create(path, allow_existing=true) catch {
-        error => raise os_detail("create", path, error)
+      let file = @fs.create(tmp, allow_existing=true) catch {
+        error => raise os_detail("create", tmp, error)
       }
       file.write_reader(reader) catch {
         error => {
           file.close()
-          raise os_detail("write stream", path, error)
+          drop_staging_file(tmp) catch {
+            _ => ()
+          }
+          raise os_detail("write stream", tmp, error)
         }
       }
       file.close()
-      @fs.file_size(path) catch {
-        error => raise os_detail("stat", path, error)
-      }
     }
+  }
+  @fs.rename(tmp, path, replace=true) catch {
+    error => {
+      @fs.remove(tmp) catch {
+        _ => ()
+      }
+      raise os_detail("rename", path, error)
+    }
+  }
+  @fs.file_size(path) catch {
+    error => raise os_detail("stat", path, error)
   }
 }
 
@@ -315,10 +329,23 @@ pub impl @platform.Platform for LocalPlatform with fn delete(
   if !existed {
     false
   } else {
-    @fs.remove(target) catch {
-      error => raise os_detail("remove", target, error)
+    try {
+      @fs.remove(target)
+      true
+    } catch {
+      error => {
+        // 并发删除同一对象：exists 与 remove 之间另一路可能已经删掉它（Windows 上报
+        // 「拒绝访问」/「找不到文件」）。以现在的存在性为准——已经不在了就算这路没删到，
+        // 不能让同一件幂等事在并发下变成 Platform IO 错误。
+        let still = @fs.exists(target) catch {
+          error2 => raise os_detail("stat", target, error2)
+        }
+        if still {
+          raise os_detail("remove", target, error)
+        }
+        false
+      }
     }
-    true
   }
 }
 
@@ -528,11 +555,11 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
   for part in parts {
     push_sorted(ordered, part)
   }
-  // One handle, explicit offsets. `write_file(append=true)` still carries
-  // `CreateOrTruncate` by default, and the contract caught the destination being
-  // truncated between parts — a positioned write cannot be surprised by that.
-  let file = @fs.create(target, allow_existing=true) catch {
-    error => raise os_detail("create", target, error)
+  // 合并也先写同目录临时文件再原子 rename：读侧不会在写一半时读到半截对象，
+  // 并发完成同一目标也不会把两路 write_at 交错进同一个文件。
+  let staging = target + ".tmp-" + new_upload_id()
+  let file = @fs.create(staging, allow_existing=true) catch {
+    error => raise os_detail("create", staging, error)
   }
   let mut offset = 0L
   let mut index = 0
@@ -542,6 +569,9 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
     file.write_at(data.binary(), position=offset) catch {
       error => {
         file.close()
+        drop_staging_file(staging) catch {
+          _ => ()
+        }
         raise os_detail("merge part", path, error)
       }
     }
@@ -549,6 +579,14 @@ pub impl @platform.Platform for LocalPlatform with fn complete_multipart(
     index = index + 1
   }
   file.close()
+  @fs.rename(staging, target, replace=true) catch {
+    error => {
+      @fs.remove(staging) catch {
+        _ => ()
+      }
+      raise os_detail("rename", target, error)
+    }
+  }
   @fs.rmdir(dir, recursive=true) catch {
     error => raise os_detail("remove parts", dir, error)
   }

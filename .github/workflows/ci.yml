@@ -48,7 +48,7 @@ jobs:
       # 146（工作区还挂着 `../moon-obs` 那份 clone，含它自带的 49 条）→ 97（影子撤了，
       # 那 49 条回到它自己的仓里跑）→ 99（10-21 自定义域名那一轮，两条腿各 +1 条）。
       # 别再拿上一行加增量：这条线每次加包、每次给 SDK 补档、每次改工作区形状都要重跑一遍再改。
-      EXPECTED_TESTS: "112"
+      EXPECTED_TESTS: "118"
     steps:
       - uses: actions/checkout@v5
 
