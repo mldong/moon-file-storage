@@ -50,7 +50,9 @@ jobs:
       # 别再拿上一行加增量：这条线每次加包、每次给 SDK 补档、每次改工作区形状都要重跑一遍再改。
       # 12-17 抬到 124：本机路径穿越/临时件过滤、分片并发 complete、同键 save 账本一致、
       # 门面分片分页与跨平台 Same 拒绝、S3 适配器离线错误分档与 key 校验。
-      EXPECTED_TESTS: "124"
+      # 12-18 抬到 129：重负载压测组 HEAVY1–5（128 路×3 轮对账、同键 64 路大对象、
+      # 64 路分片合并、delete/save 竞争 120 轮、48 路同源 copy+move 竞争口径）。
+      EXPECTED_TESTS: "129"
     steps:
       - uses: actions/checkout@v5
 

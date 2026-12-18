@@ -10,4 +10,8 @@ import {
   "moonbitlang/core/encoding/utf8",
 } for "test"
 
+import {
+  "mldong/moon-hutool/date",
+} for "test"
+
 supported_targets = "wasm+native"

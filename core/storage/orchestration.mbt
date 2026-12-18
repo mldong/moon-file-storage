@@ -9,6 +9,66 @@
 /// `CopyActuator` / `MoveActuator`。
 
 ///|
+/// Per-source move gate used by `Service::move_file`: concurrent moves of the same
+/// source must serialize, otherwise a rename shim that is not atomic (observed on
+/// the Windows wasm host: concurrent renames of one source can both report success
+/// and materialize two destinations) would let two callers each believe they won
+/// the source. Keyed by `platform|path`; refcounted so idle keys do not leak.
+priv struct MoveGate {
+  mu : @async.Mutex
+  mut refs : Int32
+}
+
+///|
+priv struct MoveGateTable {
+  rows : Map[String, MoveGate]
+}
+
+///|
+let move_gates : MoveGateTable = { rows: Map([]), }
+
+///|
+priv struct MoveGateLease {
+  table : MoveGateTable
+  key : String
+  gate : MoveGate
+  mut acquired : Bool
+}
+
+///|
+fn MoveGateTable::lease(self : MoveGateTable, key : String) -> MoveGateLease {
+  let gate = match self.rows.get(key) {
+    Some(gate) => {
+      gate.refs += 1
+      gate
+    }
+    None => {
+      let gate : MoveGate = { mu: @async.Mutex(), refs: 1, }
+      self.rows[key] = gate
+      gate
+    }
+  }
+  { table: self, key, gate, acquired: false, }
+}
+
+///|
+async fn MoveGateLease::wait(self : MoveGateLease) -> Unit noraise {
+  self.gate.mu.acquire()
+  self.acquired = true
+}
+
+///|
+fn MoveGateLease::release(self : MoveGateLease) -> Unit {
+  if self.acquired {
+    self.gate.mu.release()
+  }
+  self.gate.refs -= 1
+  if self.gate.refs == 0 {
+    self.table.rows.remove(self.key) |> ignore
+  }
+}
+
+///|
 /// `Check.uploadPart` / `completeMultipartUpload` / `abortMultipartUpload` /
 /// `listParts` 那四组前置检查在本模型里的对应形状：platform、path、filename
 /// 必须非空，会话号必须存在；base_path 允许为空（根目录下的对象也合法，
@@ -354,6 +414,12 @@ pub async fn Service::move_file(
   dest : @model.FileInfo,
   mode~ : @model.MoveMode = Auto,
 ) -> @model.FileInfo raise @model.StorageError {
+  // 同源并发 move 按源键串行（见 MoveGate 头注释）：不串行时，非原子 rename
+  // 宿主（Windows wasm 实测）可让两路都报成功、同一份内容落到两个目标。
+  let source_key = src.platform + "|" + src.path
+  let lease = move_gates.lease(source_key)
+  defer lease.release()
+  lease.wait()
   let draft = destination_draft(src, dest)
   let source = self.pick(src.platform)
   let same_platform = src.platform == draft.platform

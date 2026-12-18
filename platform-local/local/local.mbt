@@ -710,8 +710,25 @@ pub impl @platform.Platform for LocalPlatform with fn same_copy(
   dest : @model.FileInfo,
 ) -> @model.FileInfo raise @model.StorageError {
   let (source, target, key) = same_operation(self.config, src, dest, "copy")
-  let size = write_source(target, @model.UploadSource::Path(source))
-  stamp_dest(self.config, dest, key, size)
+  let outcome : Result[Int64, @model.StorageError] = Ok(
+    write_source(target, @model.UploadSource::Path(source)),
+  ) catch {
+    err => Err(err)
+  }
+  match outcome {
+    Ok(size) => stamp_dest(self.config, dest, key, size)
+    Err(err) => {
+      // 源被并发 move/delete 拿走时，把 OSError 分类成 NotFound，与 same_move 同口径
+      let source_left = @fs.exists(source) catch { _ => false }
+      if !source_left {
+        raise @model.StorageError::NotFound(
+          "same_copy source was taken by a concurrent move or delete: " +
+          src.path,
+        )
+      }
+      raise err
+    }
+  }
 }
 
 ///|
@@ -727,13 +744,53 @@ pub impl @platform.Platform for LocalPlatform with fn same_move(
   @fs.mkdir(parent_of(target), recursive=true, allow_exist=true) catch {
     error => raise os_detail("mkdir", parent_of(target), error)
   }
-  @fs.rename(source, target, replace=true) catch {
-    error => raise os_detail("rename", source, error)
+  // Windows wasm 宿主 fs 在「同一源被并发 rename」时存在假成功窗口：rename 报成功、
+  // 目标却从未出现（探针实测 50 轮×24 路：假成功路的目标延迟重查仍不存在、源只归
+  // 真成功那一路，无数据丢失）。这里把两类竞争错误都归一成诚实口径：rename 失败或
+  // rename 成功但目标缺席时，源还在＝宿主假报/瞬时竞争，重试（最多 3 次）；源没了＝
+  // 被并发 move/delete 拿走，报 NotFound，不把怪异的 stat/rename OSError 甩给调用方。
+  let mut attempts = 0
+  let mut last_error : @model.StorageError? = None
+  while attempts < 3 {
+    let renamed : Result[Unit, @model.StorageError] = Ok(
+      @fs.rename(source, target, replace=true),
+    ) catch {
+      error => Err(os_detail("rename", source, error))
+    }
+    let size_opt : Int64? = match renamed {
+      Err(err) => {
+        last_error = Some(err)
+        None
+      }
+      Ok(_) =>
+        Some(@fs.file_size(target)) catch {
+          error => {
+            last_error = Some(os_detail("stat", target, error))
+            None
+          }
+        }
+    }
+    match size_opt {
+      Some(size) => return stamp_dest(self.config, dest, key, size)
+      None => {
+        let source_left = @fs.exists(source) catch { _ => false }
+        if !source_left {
+          raise @model.StorageError::NotFound(
+            "same_move source was taken by a concurrent move or delete: " +
+            src.path,
+          )
+        }
+        attempts += 1
+      }
+    }
   }
-  let size = @fs.file_size(target) catch {
-    error => raise os_detail("stat", target, error)
+  match last_error {
+    Some(err) => raise err
+    None =>
+      raise @model.StorageError::Platform(
+        "same_move: rename kept failing without materializing " + target,
+      )
   }
-  stamp_dest(self.config, dest, key, size)
 }
 
 ///|
